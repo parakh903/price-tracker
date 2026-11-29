@@ -44,8 +44,8 @@
           <button id="favFilterBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50 transition">
             ★ <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">0</span>
           </button>
-          <button id="changes7dBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 transition">
-            7d Changes <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">0</span>
+          <button id="drops6dBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 transition">
+            6d <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">0</span>
           </button>
           <button id="watchlistBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 transition">
             Watchlist
@@ -171,7 +171,7 @@
   let sortMode = 'discount';
   let chartInstance = null;
   let favOnly = false;
-  let changes7dOnly = false;
+  let drops6dOnly = false;
   let watchlistMode = false;
   let trackedLinks = [];
   const expandedGroups = new Set();
@@ -204,14 +204,14 @@
   }
 
   /**
-   * Computes whether a product experienced a price change within the last 7 days
+   * Computes whether a product experienced a price drop within the last 6 days
    * relative to the latest logged snapshot date.
    */
-  function compute7dChange(p, targetStore, anchorMs) {
+  function compute6dDrop(p, targetStore, anchorMs) {
     if (!Number.isFinite(anchorMs)) return null;
-    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-    const cutoffMs = anchorMs - sevenDaysMs;
-    let bestChange = null;
+    const sixDaysMs = 6 * 24 * 60 * 60 * 1000;
+    const cutoffMs = anchorMs - sixDaysMs;
+    let bestDrop = null;
 
     p.retailers.forEach((arr, store) => {
       if (targetStore && store !== targetStore) return;
@@ -228,7 +228,7 @@
         const prevPt = validPoints[i];
         const prevMs = parseDateMs(prevPt.date);
         if (prevMs < cutoffMs) break;
-        if (Math.abs(latestPt.price - prevPt.price) >= 0.005) {
+        if (latestPt.price < prevPt.price - 0.005) {
           const delta = latestPt.price - prevPt.price;
           const pct = (delta / prevPt.price) * 100;
           const candidate = {
@@ -239,15 +239,15 @@
             pct,
             dateChanged: latestPt.date
           };
-          if (!bestChange || Math.abs(candidate.delta) > Math.abs(bestChange.delta)) {
-            bestChange = candidate;
+          if (!bestDrop || Math.abs(candidate.delta) > Math.abs(bestDrop.delta)) {
+            bestDrop = candidate;
           }
           break;
         }
       }
     });
 
-    return bestChange;
+    return bestDrop;
   }
 
   /**
@@ -392,7 +392,7 @@
         predNextLabel = `$${low6m.toFixed(2)} (~${fmt})`;
       }
 
-      const change7d = compute7dChange(p, targetStore, maxRowMs);
+      const drop6d = compute6dDrop(p, targetStore, maxRowMs);
 
       list.push({
         canonical: p.canonical,
@@ -417,7 +417,7 @@
         isBuy,
         isAtLowest,
         anyWatchlistUnlogged,
-        change7d
+        drop6d
       });
     });
 
@@ -681,11 +681,11 @@
         ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-amber-500 text-black shadow-sm transition'
         : 'px-2 py-1 text-xs font-medium rounded-lg border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50 transition';
 
-      const changes7dCount = searchAll.filter(p => !!p.change7d).length;
-      const changesBtn = document.getElementById('changes7dBtn');
-      if (changesBtn) {
-        changesBtn.innerHTML = `7d Changes <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${changes7dCount}</span>`;
-        changesBtn.className = changes7dOnly
+      const drops6dCount = searchAll.filter(p => !!p.drop6d).length;
+      const dropsBtn = document.getElementById('drops6dBtn');
+      if (dropsBtn) {
+        dropsBtn.innerHTML = `6d <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${drops6dCount}</span>`;
+        dropsBtn.className = drops6dOnly
           ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-cyan-400 text-black shadow-sm transition'
           : 'px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 transition';
       }
@@ -695,7 +695,7 @@
       const filtered = scopedProducts.filter(p => {
         if (q && !p.canonical.toLowerCase().includes(q)) return false;
         if (favOnly && !isFav(p)) return false;
-        if (changes7dOnly && !p.change7d) return false;
+        if (drops6dOnly && !p.drop6d) return false;
         if (storeFilter === 'WW') return p.retailers.has('Woolworths');
         if (storeFilter === 'CW') return p.retailers.has('Chemist Warehouse');
         if (storeFilter === 'BOTH') return p.storeType === 'BOTH';
@@ -762,7 +762,7 @@
       }
 
       if (filtered.length === 0) {
-        grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-neutral-400">${changes7dOnly ? 'No price changes in the last 7 days.' : 'No products match your filter.'}</div>`;
+        grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-neutral-400">${drops6dOnly ? 'No price drops in the last 6 days.' : 'No products match your filter.'}</div>`;
         return;
       }
 
@@ -784,7 +784,7 @@
         const seen = groupSeen.get(p.group) || 0;
         groupSeen.set(p.group, seen + 1);
         const totalInGroup = groupCounts.get(p.group) || 1;
-        const isExpanded = !!q || changes7dOnly || expandedGroups.has(p.group);
+        const isExpanded = !!q || drops6dOnly || expandedGroups.has(p.group);
         if (seen === 0) {
           visibleItems.push({ p, isGroupTop: totalInGroup > 1, extraCount: totalInGroup - 1, isExpanded, isGroupChild: false });
         } else if (isExpanded) {
@@ -845,17 +845,14 @@
           ? `<div class="text-[10px] font-semibold text-cyan-300 mt-0.5" title="Cheaper lowest unit price in ${p.groupLowUnitCanonical}">Group low: ${p.groupLowUnitLabel}</div>`
           : '';
 
-        const change7dHtml = p.change7d
+        const drop6dHtml = p.drop6d
           ? (() => {
-              const isDrop = p.change7d.delta < 0;
-              const absDelta = Math.abs(p.change7d.delta).toFixed(2);
-              const absPct = Math.abs(p.change7d.pct).toFixed(1);
-              const badgeCls = isDrop
-                ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60'
-                : 'bg-rose-950/80 text-rose-300 border-rose-700/60';
+              const absDelta = Math.abs(p.drop6d.delta).toFixed(2);
+              const absPct = Math.abs(p.drop6d.pct).toFixed(1);
+              const badgeCls = 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
               return `<div class="text-[10px] px-2 py-1 rounded border ${badgeCls} flex items-center justify-between gap-1">
-                <span>7d ${isDrop ? 'Drop' : 'Rise'}: <strong>${isDrop ? '-' : '+'}$${absDelta}</strong> (${isDrop ? '-' : '+'}${absPct}%)</span>
-                <span class="opacity-80">$${p.change7d.prevPrice.toFixed(2)} &rarr; $${p.change7d.currPrice.toFixed(2)}</span>
+                <span>6d Drop: <strong>-$${absDelta}</strong> (-${absPct}%)</span>
+                <span class="opacity-80">$${p.drop6d.prevPrice.toFixed(2)} &rarr; $${p.drop6d.currPrice.toFixed(2)}</span>
               </div>`;
             })()
           : '';
@@ -895,7 +892,7 @@
                   ${groupLowUnitHtml}
                 </div>
               </div>
-              ${change7dHtml}
+              ${drop6dHtml}
               <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-neutral-800">
                 <div>${discPill}</div>
                 <div class="text-right">
@@ -1175,7 +1172,7 @@
 
   document.getElementById('watchlistBtn').addEventListener('click', () => {
     watchlistMode = !watchlistMode;
-    if (watchlistMode) changes7dOnly = false;
+    if (watchlistMode) drops6dOnly = false;
     renderAll();
   });
 
@@ -1184,9 +1181,9 @@
     renderAll();
   });
 
-  document.getElementById('changes7dBtn').addEventListener('click', () => {
-    changes7dOnly = !changes7dOnly;
-    if (changes7dOnly) watchlistMode = false;
+  document.getElementById('drops6dBtn').addEventListener('click', () => {
+    drops6dOnly = !drops6dOnly;
+    if (drops6dOnly) watchlistMode = false;
     renderAll();
   });
 
