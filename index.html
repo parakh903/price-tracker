@@ -57,6 +57,7 @@
         <div class="text-xs text-neutral-300 flex flex-wrap items-center gap-2.5">
           <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>25%+ Deal</span>
           <span class="inline-flex items-center gap-1"><span class="w-1 h-3 rounded-sm bg-cyan-400"></span>Lowest</span>
+          <span id="runHealthBadge" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"></span>
           <span class="text-neutral-600">&middot;</span>
           <span id="visibleCountLabel" class="text-neutral-400">0 products</span>
         </div>
@@ -205,7 +206,9 @@
 
   /**
    * Computes whether a product experienced a price drop within the last 6 days
-   * relative to the latest logged snapshot date.
+   * relative to the latest logged snapshot date. Compares the latest price (within 6d)
+   * against the most recent prior logged price even if that prior price was logged >6 days ago
+   * (supporting change-only logging).
    */
   function compute6dDrop(p, targetStore, anchorMs) {
     if (!Number.isFinite(anchorMs)) return null;
@@ -226,21 +229,21 @@
 
       for (let i = validPoints.length - 2; i >= 0; i--) {
         const prevPt = validPoints[i];
-        const prevMs = parseDateMs(prevPt.date);
-        if (prevMs < cutoffMs) break;
-        if (latestPt.price < prevPt.price - 0.005) {
-          const delta = latestPt.price - prevPt.price;
-          const pct = (delta / prevPt.price) * 100;
-          const candidate = {
-            store,
-            prevPrice: prevPt.price,
-            currPrice: latestPt.price,
-            delta,
-            pct,
-            dateChanged: latestPt.date
-          };
-          if (!bestDrop || Math.abs(candidate.delta) > Math.abs(bestDrop.delta)) {
-            bestDrop = candidate;
+        if (Math.abs(latestPt.price - prevPt.price) >= 0.005) {
+          if (latestPt.price < prevPt.price - 0.005) {
+            const delta = latestPt.price - prevPt.price;
+            const pct = (delta / prevPt.price) * 100;
+            const candidate = {
+              store,
+              prevPrice: prevPt.price,
+              currPrice: latestPt.price,
+              delta,
+              pct,
+              dateChanged: latestPt.date
+            };
+            if (!bestDrop || Math.abs(candidate.delta) > Math.abs(bestDrop.delta)) {
+              bestDrop = candidate;
+            }
           }
           break;
         }
@@ -573,7 +576,8 @@
   }
 
   /**
-   * Parses CSV data from the Tracked Links tab into active link entries.
+   * Parses CSV data from the Tracked Links tab into active link entries,
+   * automatically locating the header row even when a top summary bar is present.
    */
   function parseTrackedLinksCsv(text) {
     const lines = text.trim().split(/\r?\n/);
@@ -590,7 +594,18 @@
       out.push(cur.trim());
       return out;
     };
-    const headers = parseLine(lines[0]).map(h => h.toLowerCase());
+
+    let headerRowIdx = 0;
+    for (let i = 0; i < Math.min(lines.length, 10); i++) {
+      const rowCols = parseLine(lines[i]).map(h => h.toLowerCase());
+      if (rowCols.some(h => h.includes('canonical') || h.includes('product name')) &&
+          rowCols.some(h => h.includes('retailer') || h.includes('store'))) {
+        headerRowIdx = i;
+        break;
+      }
+    }
+
+    const headers = parseLine(lines[headerRowIdx]).map(h => h.toLowerCase());
     const idxCanon = headers.findIndex(h => h.includes('canonical') || h.includes('product'));
     const idxStore = headers.findIndex(h => h.includes('retailer') || h.includes('store'));
     const idxUrl = headers.findIndex(h => h.includes('url') && !h.includes('image'));
@@ -598,19 +613,28 @@
     const idxActive = headers.findIndex(h => h.includes('active'));
     const idxGroup = headers.findIndex(h => h.includes('group'));
     const idxFav = headers.findIndex(h => h.includes('fav'));
+    const idxChecked = headers.findIndex(h => h.includes('last checked') || h.includes('checked'));
+    const idxStatus = headers.findIndex(h => h.includes('last status') || h.includes('status'));
     const out = [];
-    for (let i = 1; i < lines.length; i++) {
+    for (let i = headerRowIdx + 1; i < lines.length; i++) {
       const cols = parseLine(lines[i]);
       if (cols.length < 3) continue;
+      const canon = idxCanon >= 0 ? (cols[idxCanon] || '').trim() : '';
+      if (!canon) continue;
       const active = idxActive >= 0 ? !/^(false|no|0)$/i.test((cols[idxActive] || '').trim()) : true;
       if (!active) continue;
+      const lastStatus = idxStatus >= 0 ? (cols[idxStatus] || '').trim() : '';
+      const isBlocked = /blocked|error|403|429|fail|timeout/i.test(lastStatus);
       out.push({
-        canonical: idxCanon >= 0 ? (cols[idxCanon] || 'Unknown') : 'Unknown',
-        retailer: idxStore >= 0 ? (cols[idxStore] || '') : '',
-        url: idxUrl >= 0 ? (cols[idxUrl] || '') : '',
-        imageUrl: idxImg >= 0 ? (cols[idxImg] || '') : '',
-        group: idxGroup >= 0 ? (cols[idxGroup] || '') : '',
-        favorite: idxFav >= 0 ? /^(true|yes|1|y|★)$/i.test((cols[idxFav] || '').trim()) : false
+        canonical: canon,
+        retailer: idxStore >= 0 ? (cols[idxStore] || '').trim() : '',
+        url: idxUrl >= 0 ? (cols[idxUrl] || '').trim() : '',
+        imageUrl: idxImg >= 0 ? (cols[idxImg] || '').trim() : '',
+        group: idxGroup >= 0 ? (cols[idxGroup] || '').trim() : '',
+        favorite: idxFav >= 0 ? /^(true|yes|1|y|★)$/i.test((cols[idxFav] || '').trim()) : false,
+        lastChecked: idxChecked >= 0 ? (cols[idxChecked] || '').trim() : '',
+        lastStatus,
+        isBlocked
       });
     }
     return out;
@@ -621,9 +645,30 @@
    */
   function renderAll() {
     try {
+      const blockedLinksCount = trackedLinks.filter(t => t.isBlocked).length;
+      const latestCheckedStr = trackedLinks.reduce((best, t) => (t.lastChecked && t.lastChecked > best ? t.lastChecked : best), '');
+      const runBadge = document.getElementById('runHealthBadge');
+      if (runBadge) {
+        if (latestCheckedStr || blockedLinksCount > 0) {
+          runBadge.classList.remove('hidden');
+          if (blockedLinksCount > 0) {
+            runBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-950/80 text-rose-300 border border-rose-700/70';
+            runBadge.textContent = `${latestCheckedStr ? 'Checked: ' + latestCheckedStr + ' · ' : ''}${blockedLinksCount} blocked`;
+          } else {
+            runBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-neutral-900 text-neutral-300 border border-neutral-700';
+            runBadge.textContent = `Checked: ${latestCheckedStr}`;
+          }
+        } else {
+          runBadge.classList.add('hidden');
+        }
+      }
+
       const wlBtn = document.getElementById('watchlistBtn');
       if (wlBtn) {
-        wlBtn.innerHTML = `Watchlist <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${trackedLinks.length}</span>`;
+        const blockedTag = blockedLinksCount > 0
+          ? ` <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold">${blockedLinksCount}!</span>`
+          : '';
+        wlBtn.innerHTML = `Watchlist <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${trackedLinks.length}</span>${blockedTag}`;
         wlBtn.className = watchlistMode
           ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-teal-500 text-black shadow-sm transition'
           : 'px-2 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 transition';
@@ -719,12 +764,15 @@
           if (storeFilter === 'CW') return item.retailer === 'Chemist Warehouse';
           return true;
         }).sort((a, b) => {
+          const aBlk = a.isBlocked ? 0 : 1;
+          const bBlk = b.isBlocked ? 0 : 1;
+          if (aBlk !== bBlk) return aBlk - bBlk;
           const aHas = loggedKeys.has(`${a.canonical}::${a.retailer}`) ? 1 : 0;
           const bHas = loggedKeys.has(`${b.canonical}::${b.retailer}`) ? 1 : 0;
           if (aHas !== bHas) return aHas - bHas;
           return a.canonical.localeCompare(b.canonical) || a.retailer.localeCompare(b.retailer);
         });
-        document.getElementById('visibleCountLabel').textContent = `Watchlist: ${wlItems.length} link${wlItems.length === 1 ? '' : 's'}`;
+        document.getElementById('visibleCountLabel').textContent = `Watchlist: ${wlItems.length} link${wlItems.length === 1 ? '' : 's'}${blockedLinksCount > 0 ? ' (' + blockedLinksCount + ' blocked)' : ''}`;
         if (wlItems.length === 0) {
           grid.innerHTML = '<div class="col-span-full py-8 text-center text-sm text-neutral-400">No watchlist links found.</div>';
           return;
@@ -732,13 +780,21 @@
         wlItems.forEach((item, idx) => {
           const hasPrice = loggedKeys.has(`${item.canonical}::${item.retailer}`);
           const card = document.createElement('div');
-          card.className = `rounded-xl border p-3 flex items-center gap-3 ${idx % 2 === 0 ? 'bg-neutral-950 border-neutral-800' : 'bg-neutral-900 border-neutral-700/80'}`;
+          const borderCls = item.isBlocked
+            ? 'bg-rose-950/30 border-rose-700/80'
+            : (idx % 2 === 0 ? 'bg-neutral-950 border-neutral-800' : 'bg-neutral-900 border-neutral-700/80');
+          card.className = `rounded-xl border p-3 flex items-center gap-3 ${borderCls}`;
           const badge = item.retailer === 'Woolworths'
             ? '<span class="px-2 py-0.5 text-[11px] font-medium rounded bg-teal-950 text-teal-300 border border-teal-800">WW</span>'
             : '<span class="px-2 py-0.5 text-[11px] font-medium rounded bg-indigo-950 text-indigo-300 border border-indigo-800">CW</span>';
-          const statusPill = hasPrice
-            ? '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-emerald-950 text-emerald-300 border border-emerald-800/70">Price Logged</span>'
-            : '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-amber-950 text-amber-300 border border-amber-700/70">Watchlist / No Price Yet</span>';
+          const statusPill = item.isBlocked
+            ? `<span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-rose-950 text-rose-200 border border-rose-700">${item.lastStatus || 'Blocked / Error'}</span>`
+            : (hasPrice
+              ? '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-emerald-950 text-emerald-300 border border-emerald-800/70">Price Logged</span>'
+              : '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-amber-950 text-amber-300 border border-amber-700/70">Watchlist / No Price Yet</span>');
+          const checkedPill = item.lastChecked
+            ? `<span class="text-[10px] text-neutral-400">Checked: ${item.lastChecked}</span>`
+            : '';
           const thumb = item.imageUrl
             ? `<img src="${item.imageUrl}" alt="${item.canonical}" onerror="this.onerror=null;this.src='https://placehold.co/80x80/171717/d4d4d4?text=Item';" class="w-14 h-14 rounded-lg object-contain bg-white p-1 border border-neutral-700 shrink-0" />`
             : `<div class="w-14 h-14 rounded-lg bg-neutral-800 border border-neutral-700 shrink-0"></div>`;
@@ -751,6 +807,7 @@
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 ${statusPill}
+                ${checkedPill}
                 ${item.group ? `<span class="text-[10px] text-purple-300">Group: ${item.group}</span>` : ''}
               </div>
               ${item.url ? `<a href="${item.url}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] text-teal-400 hover:underline">Open product page &rarr;</a>` : ''}
