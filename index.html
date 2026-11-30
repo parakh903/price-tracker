@@ -3,9 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>index</title>
+  <title>Price Tracker</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -28,9 +31,13 @@
       <div class="flex items-center gap-2">
         <input id="searchInput" type="search" placeholder="Search tracked products..."
           class="flex-1 min-w-0 px-3 py-1.5 text-base rounded-lg border border-neutral-700 bg-neutral-900 text-white placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-teal-500" />
-        <button id="openCsvModalBtn" type="button" title="Connect Google Sheet CSV"
-          class="shrink-0 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 transition">
-          CSV
+        <button id="addBtn" type="button" title="Add a product"
+          class="shrink-0 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-600 transition">
+          + Add
+        </button>
+        <button id="signOutBtn" type="button" title="Sign out"
+          class="shrink-0 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 transition">
+          Sign out
         </button>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -57,7 +64,6 @@
         <div class="text-xs text-neutral-300 flex flex-wrap items-center gap-2.5">
           <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>25%+ Deal</span>
           <span class="inline-flex items-center gap-1"><span class="w-1 h-3 rounded-sm bg-cyan-400"></span>Lowest</span>
-          <span id="runHealthBadge" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"></span>
           <span class="text-neutral-600">&middot;</span>
           <span id="visibleCountLabel" class="text-neutral-400">0 products</span>
         </div>
@@ -71,41 +77,64 @@
     <div id="productCardGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
   </main>
 
-  <!-- Connect Google Sheet CSV Modal -->
-  <div id="csvModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-30">
-    <div class="bg-neutral-900 border border-neutral-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-xl space-y-4 text-neutral-100">
+  <!-- Sign-in screen (shown whenever signed out) -->
+  <div id="signInScreen" class="fixed inset-0 bg-black z-50 flex items-center justify-center p-6">
+    <div class="max-w-sm w-full text-center space-y-4">
+      <h1 class="text-xl font-bold text-white">Price Tracker</h1>
+      <p class="text-sm text-neutral-400">Private dashboard. Sign in with your Google account.</p>
+      <button id="signInBtn" type="button" class="w-full px-4 py-2.5 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-600">Sign in with Google</button>
+      <p id="signInMsg" class="text-xs text-red-300 min-h-[1rem]"></p>
+    </div>
+  </div>
+
+  <!-- Add / Edit product modal -->
+  <div id="editModal" class="fixed inset-0 bg-black/70 hidden items-start sm:items-center justify-center p-3 z-40 overflow-y-auto">
+    <div class="bg-neutral-900 border border-neutral-700 rounded-2xl max-w-lg w-full p-5 shadow-xl space-y-3 text-neutral-100 my-auto">
       <div class="flex items-center justify-between">
-        <h3 class="text-lg font-bold text-white">Connect Live Google Sheet CSV</h3>
-        <button id="closeCsvModalBtn" type="button" class="text-slate-400 hover:text-slate-200 text-xl leading-none">&times;</button>
+        <h3 id="editTitle" class="text-lg font-bold text-white">Add product</h3>
+        <button id="editCloseBtn" type="button" class="text-neutral-400 hover:text-neutral-200 text-2xl leading-none">&times;</button>
       </div>
-      <p class="text-sm text-neutral-300">
-        In Google Sheets, click <strong>File &rarr; Share &rarr; Publish to web</strong>, select your <strong>History Log</strong> tab as <strong>CSV</strong>, and paste the link below.
-      </p>
-      <input id="csvUrlInput" type="url" placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv"
-        class="w-full px-3.5 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" />
-      <div class="flex justify-end gap-2 pt-2">
-        <button id="cancelCsvBtn" type="button" class="px-4 py-2 text-sm font-medium rounded-lg border border-neutral-700 text-neutral-300 hover:bg-neutral-800">Cancel</button>
-        <button id="loadCsvBtn" type="button" class="px-4 py-2 text-sm font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800">Load Live Data</button>
+      <label class="block space-y-1"><span class="text-xs text-neutral-400">Name</span>
+        <input id="fName" type="text" placeholder="e.g. Sukin Hydrating Shampoo 500ml" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
+      <label class="block space-y-1"><span class="text-xs text-neutral-400">Store</span>
+        <select id="fRetailer" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          <option value="Woolworths">Woolworths</option>
+          <option value="Chemist Warehouse">Chemist Warehouse</option>
+        </select></label>
+      <label class="block space-y-1"><span class="text-xs text-neutral-400">Product page URL</span>
+        <input id="fUrl" type="url" placeholder="https://..." class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
+      <label class="block space-y-1"><span class="text-xs text-neutral-400">Image URL (optional)</span>
+        <input id="fImage" type="url" placeholder="https://..." class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
+      <label class="block space-y-1"><span class="text-xs text-neutral-400">Group (optional, e.g. other sizes of the same product)</span>
+        <input id="fGroup" type="text" list="groupList" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
+      <datalist id="groupList"></datalist>
+      <div class="flex items-center gap-5 pt-1">
+        <label class="inline-flex items-center gap-2 text-sm"><input id="fFav" type="checkbox" class="w-4 h-4" /> Favourite</label>
+        <label class="inline-flex items-center gap-2 text-sm"><input id="fActive" type="checkbox" class="w-4 h-4" checked /> Active</label>
+      </div>
+      <p id="editError" class="text-xs text-red-300 min-h-[1rem]"></p>
+      <div class="flex justify-end gap-2">
+        <button id="editCancelBtn" type="button" class="px-4 py-2 text-sm font-medium rounded-lg border border-neutral-700 text-neutral-300 hover:bg-neutral-800">Cancel</button>
+        <button id="editSaveBtn" type="button" class="px-4 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-600">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete confirmation modal -->
+  <div id="deleteModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-40">
+    <div class="bg-neutral-900 border border-red-900 rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3 text-neutral-100">
+      <h3 class="text-lg font-bold text-red-300">Delete this listing?</h3>
+      <p id="deleteText" class="text-sm text-neutral-300"></p>
+      <p class="text-xs text-neutral-400">This permanently removes it and cannot be undone. Use Pause instead if you only want to stop tracking it for now.</p>
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="deleteCancelBtn" type="button" class="px-4 py-2 text-sm font-medium rounded-lg border border-neutral-700 text-neutral-300 hover:bg-neutral-800">Cancel</button>
+        <button id="deleteConfirmBtn" type="button" class="px-4 py-2 text-sm font-semibold rounded-lg bg-red-700 text-white hover:bg-red-600">Delete</button>
       </div>
     </div>
   </div>
 
 <script>
 (function() {
-  const DATES = ['2026-11-18', '2026-11-19'];
-
-  // Fallback sample dataset when offline or when CSV fetch is unavailable
-  const RAW_SPECS = [
-    ['Band-Aid Tough Strips 40 Pack', 'Chemist Warehouse', 5.99, [4.19, 4.19], 0, 'https://www.chemistwarehouse.com.au/_next/image?url=https%3A%2F%2Fstatic.chemistwarehouse.com.au%2Fams%2Fmedia%2Fpi%2F69810%2F2DF_800.jpg&w=3840&q=75', '$0.10 / strip', ''],
-    ['Band-Aid Tough Strips 40 Pack', 'Woolworths', 5.50, [5.50, 5.50], 0, 'https://www.chemistwarehouse.com.au/_next/image?url=https%3A%2F%2Fstatic.chemistwarehouse.com.au%2Fams%2Fmedia%2Fpi%2F69810%2F2DF_800.jpg&w=3840&q=75', '$0.14 / strip', ''],
-    ['Oil Garden Sweet Almond Oil 200ml', 'Chemist Warehouse', 19.99, [17.99, 17.99], 0, 'https://www.chemistwarehouse.com.au/_next/image?url=https%3A%2F%2Fstatic.chemistwarehouse.com.au%2Fams%2Fmedia%2Fpi%2F66029%2F2DF_800.jpg&w=3840&q=75', '$9.00 / 100ml', ''],
-    ['Oil Garden Jojoba Oil 100ml', 'Chemist Warehouse', 29.99, [26.99, 26.99], 0, 'https://www.chemistwarehouse.com.au/_next/image?url=https%3A%2F%2Fstatic.chemistwarehouse.com.au%2Fams%2Fmedia%2Fpi%2F73660%2F2DF_800.jpg&w=3840&q=75', '$26.99 / 100ml', ''],
-    ['OsteVit-D Vitamin D3 Liquid 50ml', 'Chemist Warehouse', 26.99, [17.49, 17.49], 0, 'https://www.chemistwarehouse.com.au/_next/image?url=https%3A%2F%2Fstatic.chemistwarehouse.com.au%2Fams%2Fmedia%2Fpi%2F92491%2F2DF_800.jpg&w=3840&q=75', '$34.98 / 100ml', ''],
-    ['Natural State Lavender & Sandalwood Hand Wash Refill 700mL', 'Woolworths', 10.00, [7.00, 7.00], 0, 'https://cdn0.woolworths.media/content/wowproductimages/large/198142.jpg', '$1.00 / 100ml', ''],
-    ['Handee Ultra Double Length Paper Towel 3 x 120 pack', 'Woolworths', 9.00, [7.20, 7.20], 0, 'https://assets.woolworths.com.au/images/1005/752113.jpg?impolicy=wowsmkqiema&w=360&h=360', '$2.00 / 100 sheets', 'Handee Paper Towel'],
-    ['Handee Ultra Double Length White Paper Towel 2 x 120 pack', 'Woolworths', 5.25, [5.25, 5.25], 0, 'https://assets.woolworths.com.au/images/1005/212842.jpg?impolicy=wowsmkqiema&w=360&h=360', '$2.19 / 100 sheets', 'Handee Paper Towel']
-  ];
-
   /**
    * Validates whether a value is a positive finite price number.
    */
@@ -137,36 +166,8 @@
     return Number.isFinite(val) ? { val, unit, raw: s } : null;
   }
 
-  /**
-   * Generates fallback mock rows from RAW_SPECS across DATES.
-   */
-  function buildMockRecords() {
-    const rows = [];
-    try {
-      RAW_SPECS.forEach(([name, store, rrp, prices, cycle, imageUrl, unitPrice, group]) => {
-        DATES.forEach((d, idx) => {
-          const pVal = isValidPrice(prices[idx]) ? prices[idx] : null;
-          rows.push({
-            date: d,
-            canonical: name,
-            retailer: store,
-            price: pVal,
-            rrp,
-            cycle,
-            imageUrl,
-            unitPrice,
-            group,
-            outOfStock: pVal === null
-          });
-        });
-      });
-    } catch (e) {
-      // Fallback safely if mock generation fails
-    }
-    return rows;
-  }
-
-  let allRows = buildMockRecords();
+  // Price history rows (empty until the price checker starts logging history)
+  let allRows = [];
   let selectedCanonical = null;
   let storeFilter = 'ALL';
   let sortMode = 'discount';
@@ -176,25 +177,8 @@
   let watchlistMode = false;
   let trackedLinks = [];
   const expandedGroups = new Set();
-  let favorites = new Set();
-
-  try {
-    const savedFavs = JSON.parse(localStorage.getItem('cw_ww_favorites') || '[]');
-    if (Array.isArray(savedFavs)) favorites = new Set(savedFavs);
-  } catch (e) {}
-
-  function saveFavorites() {
-    try {
-      localStorage.setItem('cw_ww_favorites', JSON.stringify(Array.from(favorites)));
-    } catch (e) {}
-  }
-
-  function favKeyFor(p) {
-    return p.group ? 'group:' + p.group : 'prod:' + p.canonical;
-  }
-
   function isFav(p) {
-    return !!p.sheetFav || favorites.has(favKeyFor(p));
+    return !!p.sheetFav;
   }
 
   function extractPackSize(name) {
@@ -206,9 +190,7 @@
 
   /**
    * Computes whether a product experienced a price drop within the last 6 days
-   * relative to the latest logged snapshot date. Compares the latest price (within 6d)
-   * against the most recent prior logged price even if that prior price was logged >6 days ago
-   * (supporting change-only logging).
+   * relative to the latest logged snapshot date.
    */
   function compute6dDrop(p, targetStore, anchorMs) {
     if (!Number.isFinite(anchorMs)) return null;
@@ -229,21 +211,21 @@
 
       for (let i = validPoints.length - 2; i >= 0; i--) {
         const prevPt = validPoints[i];
-        if (Math.abs(latestPt.price - prevPt.price) >= 0.005) {
-          if (latestPt.price < prevPt.price - 0.005) {
-            const delta = latestPt.price - prevPt.price;
-            const pct = (delta / prevPt.price) * 100;
-            const candidate = {
-              store,
-              prevPrice: prevPt.price,
-              currPrice: latestPt.price,
-              delta,
-              pct,
-              dateChanged: latestPt.date
-            };
-            if (!bestDrop || Math.abs(candidate.delta) > Math.abs(bestDrop.delta)) {
-              bestDrop = candidate;
-            }
+        const prevMs = parseDateMs(prevPt.date);
+        if (prevMs < cutoffMs) break;
+        if (latestPt.price < prevPt.price - 0.005) {
+          const delta = latestPt.price - prevPt.price;
+          const pct = (delta / prevPt.price) * 100;
+          const candidate = {
+            store,
+            prevPrice: prevPt.price,
+            currPrice: latestPt.price,
+            delta,
+            pct,
+            dateChanged: latestPt.date
+          };
+          if (!bestDrop || Math.abs(candidate.delta) > Math.abs(bestDrop.delta)) {
+            bestDrop = candidate;
           }
           break;
         }
@@ -326,6 +308,7 @@
           unitPrice: latest.unitPrice || '',
           lowUnitPrice: storeLowUnit,
           url: storeUrl,
+          listingId: (trackedLinks.find(t => t.canonical === p.canonical && t.retailer === store) || {}).id || '',
           fullName: storeFullName,
           packSize: extractPackSize(storeFullName) || extractPackSize(p.canonical),
           promo: resolvedPromo
@@ -576,110 +559,25 @@
   }
 
   /**
-   * Parses CSV data from the Tracked Links tab into active link entries,
-   * automatically locating the header row even when a top summary bar is present.
-   */
-  function parseTrackedLinksCsv(text) {
-    const lines = text.trim().split(/\r?\n/);
-    if (lines.length < 2) return [];
-    const parseLine = line => {
-      const out = [];
-      let cur = '', inQ = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') { inQ = !inQ; }
-        else if (ch === ',' && !inQ) { out.push(cur.trim()); cur = ''; }
-        else { cur += ch; }
-      }
-      out.push(cur.trim());
-      return out;
-    };
-
-    let headerRowIdx = 0;
-    for (let i = 0; i < Math.min(lines.length, 10); i++) {
-      const rowCols = parseLine(lines[i]).map(h => h.toLowerCase());
-      if (rowCols.some(h => h.includes('canonical') || h.includes('product name')) &&
-          rowCols.some(h => h.includes('retailer') || h.includes('store'))) {
-        headerRowIdx = i;
-        break;
-      }
-    }
-
-    const headers = parseLine(lines[headerRowIdx]).map(h => h.toLowerCase());
-    const idxCanon = headers.findIndex(h => h.includes('canonical') || h.includes('product'));
-    const idxStore = headers.findIndex(h => h.includes('retailer') || h.includes('store'));
-    const idxUrl = headers.findIndex(h => h.includes('url') && !h.includes('image'));
-    const idxImg = headers.findIndex(h => h.includes('image'));
-    const idxActive = headers.findIndex(h => h.includes('active'));
-    const idxGroup = headers.findIndex(h => h.includes('group'));
-    const idxFav = headers.findIndex(h => h.includes('fav'));
-    const idxChecked = headers.findIndex(h => h.includes('last checked') || h.includes('checked'));
-    const idxStatus = headers.findIndex(h => h.includes('last status') || h.includes('status'));
-    const out = [];
-    for (let i = headerRowIdx + 1; i < lines.length; i++) {
-      const cols = parseLine(lines[i]);
-      if (cols.length < 3) continue;
-      const canon = idxCanon >= 0 ? (cols[idxCanon] || '').trim() : '';
-      if (!canon) continue;
-      const active = idxActive >= 0 ? !/^(false|no|0)$/i.test((cols[idxActive] || '').trim()) : true;
-      if (!active) continue;
-      const lastStatus = idxStatus >= 0 ? (cols[idxStatus] || '').trim() : '';
-      const isBlocked = /blocked|error|403|429|fail|timeout/i.test(lastStatus);
-      out.push({
-        canonical: canon,
-        retailer: idxStore >= 0 ? (cols[idxStore] || '').trim() : '',
-        url: idxUrl >= 0 ? (cols[idxUrl] || '').trim() : '',
-        imageUrl: idxImg >= 0 ? (cols[idxImg] || '').trim() : '',
-        group: idxGroup >= 0 ? (cols[idxGroup] || '').trim() : '',
-        favorite: idxFav >= 0 ? /^(true|yes|1|y|★)$/i.test((cols[idxFav] || '').trim()) : false,
-        lastChecked: idxChecked >= 0 ? (cols[idxChecked] || '').trim() : '',
-        lastStatus,
-        isBlocked
-      });
-    }
-    return out;
-  }
-
-  /**
    * Renders all header counters, Watchlist links view, or product cards with inline drawers.
    */
   function renderAll() {
     try {
-      const blockedLinksCount = trackedLinks.filter(t => t.isBlocked).length;
-      const latestCheckedStr = trackedLinks.reduce((best, t) => (t.lastChecked && t.lastChecked > best ? t.lastChecked : best), '');
-      const runBadge = document.getElementById('runHealthBadge');
-      if (runBadge) {
-        if (latestCheckedStr || blockedLinksCount > 0) {
-          runBadge.classList.remove('hidden');
-          if (blockedLinksCount > 0) {
-            runBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-950/80 text-rose-300 border border-rose-700/70';
-            runBadge.textContent = `${latestCheckedStr ? 'Checked: ' + latestCheckedStr + ' · ' : ''}${blockedLinksCount} blocked`;
-          } else {
-            runBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-neutral-900 text-neutral-300 border border-neutral-700';
-            runBadge.textContent = `Checked: ${latestCheckedStr}`;
-          }
-        } else {
-          runBadge.classList.add('hidden');
-        }
-      }
-
       const wlBtn = document.getElementById('watchlistBtn');
       if (wlBtn) {
-        const blockedTag = blockedLinksCount > 0
-          ? ` <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold">${blockedLinksCount}!</span>`
-          : '';
-        wlBtn.innerHTML = `Watchlist <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${trackedLinks.length}</span>${blockedTag}`;
+        wlBtn.innerHTML = `Watchlist <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${trackedLinks.length}</span>`;
         wlBtn.className = watchlistMode
           ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-teal-500 text-black shadow-sm transition'
           : 'px-2 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 transition';
       }
 
       // Build combinedRows before allAgg and scopedProducts so unlogged watchlist items appear under All
+      const activeLinks = trackedLinks.filter(t => t.active);
       const combinedRows = allRows.slice();
-      if (Array.isArray(trackedLinks) && trackedLinks.length > 0) {
+      if (activeLinks.length > 0) {
         const hasLogForKey = new Set(allRows.map(r => `${r.canonical}::${r.retailer}`));
-        const latestAnyDate = allRows.reduce((m, r) => (r.date && r.date > m ? r.date : m), '') || '2026-11-19';
-        trackedLinks.forEach(tl => {
+        const latestAnyDate = allRows.reduce((m, r) => (r.date && r.date > m ? r.date : m), '') || new Date().toISOString().slice(0, 10);
+        activeLinks.forEach(tl => {
           const key = `${tl.canonical}::${tl.retailer}`;
           if (!hasLogForKey.has(key)) {
             combinedRows.push({
@@ -764,15 +662,12 @@
           if (storeFilter === 'CW') return item.retailer === 'Chemist Warehouse';
           return true;
         }).sort((a, b) => {
-          const aBlk = a.isBlocked ? 0 : 1;
-          const bBlk = b.isBlocked ? 0 : 1;
-          if (aBlk !== bBlk) return aBlk - bBlk;
           const aHas = loggedKeys.has(`${a.canonical}::${a.retailer}`) ? 1 : 0;
           const bHas = loggedKeys.has(`${b.canonical}::${b.retailer}`) ? 1 : 0;
           if (aHas !== bHas) return aHas - bHas;
           return a.canonical.localeCompare(b.canonical) || a.retailer.localeCompare(b.retailer);
         });
-        document.getElementById('visibleCountLabel').textContent = `Watchlist: ${wlItems.length} link${wlItems.length === 1 ? '' : 's'}${blockedLinksCount > 0 ? ' (' + blockedLinksCount + ' blocked)' : ''}`;
+        document.getElementById('visibleCountLabel').textContent = `Watchlist: ${wlItems.length} link${wlItems.length === 1 ? '' : 's'}`;
         if (wlItems.length === 0) {
           grid.innerHTML = '<div class="col-span-full py-8 text-center text-sm text-neutral-400">No watchlist links found.</div>';
           return;
@@ -780,21 +675,15 @@
         wlItems.forEach((item, idx) => {
           const hasPrice = loggedKeys.has(`${item.canonical}::${item.retailer}`);
           const card = document.createElement('div');
-          const borderCls = item.isBlocked
-            ? 'bg-rose-950/30 border-rose-700/80'
-            : (idx % 2 === 0 ? 'bg-neutral-950 border-neutral-800' : 'bg-neutral-900 border-neutral-700/80');
-          card.className = `rounded-xl border p-3 flex items-center gap-3 ${borderCls}`;
+          card.className = `rounded-xl border p-3 flex items-center gap-3 ${item.active ? '' : 'opacity-60'} ${idx % 2 === 0 ? 'bg-neutral-950 border-neutral-800' : 'bg-neutral-900 border-neutral-700/80'}`;
           const badge = item.retailer === 'Woolworths'
             ? '<span class="px-2 py-0.5 text-[11px] font-medium rounded bg-teal-950 text-teal-300 border border-teal-800">WW</span>'
             : '<span class="px-2 py-0.5 text-[11px] font-medium rounded bg-indigo-950 text-indigo-300 border border-indigo-800">CW</span>';
-          const statusPill = item.isBlocked
-            ? `<span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-rose-950 text-rose-200 border border-rose-700">${item.lastStatus || 'Blocked / Error'}</span>`
-            : (hasPrice
-              ? '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-emerald-950 text-emerald-300 border border-emerald-800/70">Price Logged</span>'
-              : '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-amber-950 text-amber-300 border border-amber-700/70">Watchlist / No Price Yet</span>');
-          const checkedPill = item.lastChecked
-            ? `<span class="text-[10px] text-neutral-400">Checked: ${item.lastChecked}</span>`
-            : '';
+          const statusPill = !item.active
+            ? '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-neutral-800 text-neutral-300 border border-neutral-600">Paused</span>'
+            : hasPrice
+            ? '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-emerald-950 text-emerald-300 border border-emerald-800/70">Price Logged</span>'
+            : '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-amber-950 text-amber-300 border border-amber-700/70">Watchlist / No Price Yet</span>';
           const thumb = item.imageUrl
             ? `<img src="${item.imageUrl}" alt="${item.canonical}" onerror="this.onerror=null;this.src='https://placehold.co/80x80/171717/d4d4d4?text=Item';" class="w-14 h-14 rounded-lg object-contain bg-white p-1 border border-neutral-700 shrink-0" />`
             : `<div class="w-14 h-14 rounded-lg bg-neutral-800 border border-neutral-700 shrink-0"></div>`;
@@ -807,12 +696,13 @@
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 ${statusPill}
-                ${checkedPill}
                 ${item.group ? `<span class="text-[10px] text-purple-300">Group: ${item.group}</span>` : ''}
               </div>
               ${item.url ? `<a href="${item.url}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] text-teal-400 hover:underline">Open product page &rarr;</a>` : ''}
+              ${listingBtns(item)}
             </div>
           `;
+          bindListingActions(card);
           grid.appendChild(card);
         });
         return;
@@ -1000,6 +890,7 @@
                   </div>
                   ${linkHtml}
                 </div>
+                ${s.listingId ? listingBtns({ id: s.listingId, active: true }) : ''}
               </div>
             `;
           }).join('');
@@ -1047,6 +938,7 @@
             </div>
           `;
           drawer.addEventListener('click', e => e.stopPropagation());
+          bindListingActions(drawer);
           card.appendChild(drawer);
           expandedCanvas = drawer.querySelector('canvas');
           expandedProd = p;
@@ -1066,11 +958,7 @@
         if (starBtn) {
           starBtn.addEventListener('click', e => {
             e.stopPropagation();
-            const fk = favKeyFor(p);
-            if (favorites.has(fk)) favorites.delete(fk);
-            else favorites.add(fk);
-            saveFavorites();
-            renderAll();
+            toggleFavForProduct(p);
           });
         }
         card.addEventListener('click', () => {
@@ -1088,79 +976,6 @@
     }
   }
 
-  /**
-   * Parses History Log CSV text, skipping blank template rows while preserving Out of Stock entries.
-   */
-  function parseCsv(text) {
-    const lines = text.trim().split(/\r?\n/);
-    if (lines.length < 2) return [];
-    const parseLine = line => {
-      const out = [];
-      let cur = '', inQ = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') { inQ = !inQ; }
-        else if (ch === ',' && !inQ) { out.push(cur.trim()); cur = ''; }
-        else { cur += ch; }
-      }
-      out.push(cur.trim());
-      return out;
-    };
-    const headers = parseLine(lines[0]).map(h => h.toLowerCase());
-    const idxDate = headers.findIndex(h => h.includes('date'));
-    const idxCanon = headers.findIndex(h => h.includes('canonical') || h.includes('product name'));
-    const idxStore = headers.findIndex(h => h.includes('retailer') || h.includes('store'));
-    const idxPrice = headers.findIndex(h => h.includes('current price'));
-    const idxRrp = headers.findIndex(h => h.includes('rrp'));
-    const idxImg = headers.findIndex(h => h.includes('image'));
-    const idxUnit = headers.findIndex(h => h.includes('unit price'));
-    const idxUrl = headers.findIndex(h => h.includes('source url') || (h.includes('url') && !h.includes('image')));
-    const idxFullName = headers.findIndex(h => h.includes('product name & size') || h.includes('name & size'));
-    const idxPromo = headers.findIndex(h => h.includes('promo') || h.includes('stock') || h.includes('status'));
-    const idxGroup = headers.findIndex(h => h.includes('group'));
-    const idxFav = headers.findIndex(h => h.includes('fav'));
-
-    const parsed = [];
-    for (let i = 1; i < lines.length; i++) {
-      const cols = parseLine(lines[i]);
-      if (cols.length < 3) continue;
-      const canon = idxCanon >= 0 ? (cols[idxCanon] || '').trim() : '';
-      const store = idxStore >= 0 ? (cols[idxStore] || '').trim() : '';
-      const dateVal = idxDate >= 0 ? (cols[idxDate] || '').trim() : '';
-      if (!canon && !store) continue;
-
-      const rawPriceStr = idxPrice >= 0 ? (cols[idxPrice] || '').trim() : '';
-      const rawRrpStr = idxRrp >= 0 ? (cols[idxRrp] || '').trim() : '';
-      const promoStr = idxPromo >= 0 ? (cols[idxPromo] || '').trim() : '';
-
-      // Skip blank template rows lacking date, price, and promo/stock status
-      if (!dateVal && !rawPriceStr && !promoStr) continue;
-
-      const parsedPrice = parseFloat(rawPriceStr.replace(/[^0-9.]/g, ''));
-      const parsedRrp = parseFloat(rawRrpStr.replace(/[^0-9.]/g, ''));
-      const price = isValidPrice(parsedPrice) ? parsedPrice : null;
-      const isOutOfStock = price === null || /out\s*of\s*stock/i.test(promoStr) || /out\s*of\s*stock/i.test(rawPriceStr);
-
-      parsed.push({
-        date: dateVal,
-        canonical: canon || 'Unknown',
-        retailer: store || 'Store',
-        price,
-        rrp: isValidPrice(parsedRrp) ? parsedRrp : (price !== null ? price : 0),
-        imageUrl: idxImg >= 0 ? (cols[idxImg] || '') : '',
-        unitPrice: idxUnit >= 0 ? (cols[idxUnit] || '') : '',
-        url: idxUrl >= 0 ? (cols[idxUrl] || '') : '',
-        fullName: idxFullName >= 0 ? (cols[idxFullName] || '') : '',
-        promo: promoStr || (isOutOfStock ? 'Out of Stock' : ''),
-        group: idxGroup >= 0 ? (cols[idxGroup] || '') : '',
-        favorite: idxFav >= 0 ? /^(true|yes|1|y|★)$/i.test((cols[idxFav] || '').trim()) : false,
-        outOfStock: isOutOfStock,
-        cycle: 28
-      });
-    }
-    return parsed;
-  }
-
   function showStatus(msg, isError) {
     const el = document.getElementById('statusBanner');
     el.textContent = msg;
@@ -1168,36 +983,6 @@
       ? 'rounded-xl px-4 py-2.5 text-sm font-medium bg-red-950/90 text-red-200 border border-red-800'
       : 'rounded-xl px-4 py-2.5 text-sm font-medium bg-teal-950/90 text-teal-200 border border-teal-800';
     el.classList.remove('hidden');
-  }
-
-  /**
-   * Fetches live History Log CSV and companion Tracked Links sheet from Google Sheets.
-   */
-  async function loadSheetCsv(url) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
-      const parsed = parseCsv(text);
-      if (parsed.length === 0) throw new Error('No valid rows found in CSV');
-      allRows = parsed;
-      selectedCanonical = null;
-      try { localStorage.setItem('cw_ww_csv_url', url); } catch (e) {}
-      try {
-        const tlUrl = url.replace(/sheet=[^&]+/i, 'sheet=Tracked%20Links');
-        if (tlUrl !== url) {
-          const tlRes = await fetch(tlUrl);
-          if (tlRes.ok) {
-            const tlText = await tlRes.text();
-            trackedLinks = parseTrackedLinksCsv(tlText);
-          }
-        }
-      } catch (e) {}
-      showStatus('Loaded live data from Google Sheet CSV.', false);
-      renderAll();
-    } catch (err) {
-      if (url !== DEFAULT_SHEET_CSV) showStatus(`Could not load CSV (${err.message}).`, true);
-    }
   }
 
   // Search, store tabs, favorites, watchlist, and sort listeners
@@ -1254,38 +1039,231 @@
     renderAll();
   });
 
-  // CSV Modal open/close/load controls
-  const modal = document.getElementById('csvModal');
-  document.getElementById('openCsvModalBtn').addEventListener('click', () => {
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-  });
-  const closeModal = () => {
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
+  // ---------- Firebase: sign-in + listings ----------
+  const firebaseConfig = {
+    apiKey: "AIzaSyCqnZGQ2WpVLildtTeSZGbRidE0QvzfNGw",
+    authDomain: "price-tracker-c7302.firebaseapp.com",
+    projectId: "price-tracker-c7302",
+    storageBucket: "price-tracker-c7302.firebasestorage.app",
+    messagingSenderId: "431493327777",
+    appId: "1:431493327777:web:35ceedff7220385fa279e0"
   };
-  document.getElementById('closeCsvModalBtn').addEventListener('click', closeModal);
-  document.getElementById('cancelCsvBtn').addEventListener('click', closeModal);
-  document.getElementById('loadCsvBtn').addEventListener('click', () => {
-    const url = document.getElementById('csvUrlInput').value.trim();
-    if (!url.startsWith('https://')) {
-      showStatus('Please enter a valid https:// Google Sheet CSV URL.', true);
-      closeModal();
+  const OWNER_EMAIL = 'parakh.t@gmail.com';
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+  const listingsCol = db.collection('listings');
+  let unsubListings = null;
+  let authNotice = '';
+
+  const signInScreen = document.getElementById('signInScreen');
+  const signInMsg = document.getElementById('signInMsg');
+
+  function showSignIn(msg) {
+    signInMsg.textContent = msg || '';
+    signInScreen.classList.remove('hidden');
+    signInScreen.classList.add('flex');
+  }
+  function hideSignIn() {
+    signInScreen.classList.add('hidden');
+    signInScreen.classList.remove('flex');
+  }
+
+  document.getElementById('signInBtn').addEventListener('click', async () => {
+    authNotice = '';
+    signInMsg.textContent = '';
+    const provider = new firebase.auth.GoogleAuthProvider();
+    try {
+      await auth.signInWithPopup(provider);
+    } catch (err) {
+      if (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment') {
+        auth.signInWithRedirect(provider);
+      } else if (err.code !== 'auth/popup-closed-by-user' && err.code !== 'auth/cancelled-popup-request') {
+        signInMsg.textContent = 'Sign-in failed (' + (err.code || err.message) + ').';
+      }
+    }
+  });
+  document.getElementById('signOutBtn').addEventListener('click', () => { auth.signOut(); });
+  auth.getRedirectResult().catch(() => {});
+
+  function normRetailer(r) {
+    const s = String(r || '').trim();
+    if (/^(ww|woolworths)$/i.test(s)) return 'Woolworths';
+    if (/^(cw|chemist warehouse)$/i.test(s)) return 'Chemist Warehouse';
+    return s;
+  }
+
+  function refreshGroupList() {
+    const names = Array.from(new Set(trackedLinks.map(t => t.group).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    document.getElementById('groupList').innerHTML = names.map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
+  }
+
+  auth.onAuthStateChanged(user => {
+    if (unsubListings) { unsubListings(); unsubListings = null; }
+    if (!user) {
+      trackedLinks = [];
+      renderAll();
+      showSignIn(authNotice);
       return;
     }
-    closeModal();
-    loadSheetCsv(url);
+    if (user.email !== OWNER_EMAIL || !user.emailVerified) {
+      authNotice = 'This dashboard is private. ' + (user.email || 'That account') + ' is not allowed.';
+      auth.signOut();
+      return;
+    }
+    hideSignIn();
+    unsubListings = listingsCol.onSnapshot(snap => {
+      trackedLinks = snap.docs.map(d => {
+        const x = d.data();
+        return {
+          id: d.id,
+          canonical: x.name || 'Unknown',
+          retailer: normRetailer(x.retailer),
+          url: x.url || '',
+          imageUrl: x.imageUrl || '',
+          group: x.group || '',
+          favorite: !!x.favorite,
+          active: x.active !== false
+        };
+      });
+      refreshGroupList();
+      document.getElementById('statusBanner').classList.add('hidden');
+      renderAll();
+    }, err => {
+      showStatus('Could not read listings (' + (err.code || err.message) + ').', true);
+    });
   });
 
-  const DEFAULT_SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1J1OKwDZAgBQAltsAFzYkfWcOPa-IH41UurIeiFLYxNE/gviz/tq?tqx=out:csv&sheet=History%20Log';
-  try {
-    const saved = localStorage.getItem('cw_ww_csv_url');
-    const urlToLoad = (saved && saved.startsWith('https://')) ? saved : DEFAULT_SHEET_CSV;
-    document.getElementById('csvUrlInput').value = urlToLoad;
-    loadSheetCsv(urlToLoad);
-  } catch (e) {
-    loadSheetCsv(DEFAULT_SHEET_CSV);
+  // ---------- Editing ----------
+  const cleanText = s => String(s || '').replace(/[<>]/g, '').replace(/"/g, "'").replace(/\s+/g, ' ').trim();
+
+  function listingBtns(item) {
+    const id = String(item.id).replace(/"/g, '');
+    const base = 'px-2.5 py-1 text-[11px] font-medium rounded-md border transition';
+    return `<div class="flex flex-wrap items-center gap-1.5 pt-1.5">
+      <button type="button" data-act="edit" data-id="${id}" class="${base} border-neutral-600 bg-neutral-800 text-neutral-200 hover:bg-neutral-700">Edit</button>
+      <button type="button" data-act="toggle" data-id="${id}" class="${base} border-neutral-600 bg-neutral-800 text-neutral-200 hover:bg-neutral-700">${item.active ? 'Pause' : 'Resume'}</button>
+      <button type="button" data-act="delete" data-id="${id}" class="${base} border-red-800/70 bg-red-950/40 text-red-300 hover:bg-red-900/50">Delete</button>
+    </div>`;
   }
+
+  function bindListingActions(root) {
+    root.querySelectorAll('[data-act]').forEach(b => {
+      b.addEventListener('click', e => {
+        e.stopPropagation();
+        handleListingAction(b.dataset.act, b.dataset.id);
+      });
+    });
+  }
+
+  function findLink(id) { return trackedLinks.find(t => t.id === id); }
+
+  function handleListingAction(act, id) {
+    const item = findLink(id);
+    if (!item) return;
+    if (act === 'edit') openEdit(item);
+    else if (act === 'delete') openDelete(item);
+    else if (act === 'toggle') {
+      listingsCol.doc(id).update({ active: !item.active })
+        .catch(err => showStatus('Could not update (' + (err.code || err.message) + ').', true));
+    }
+  }
+
+  // Favourite applies to the whole group (or every listing of an ungrouped product)
+  function toggleFavForProduct(p) {
+    const targets = trackedLinks.filter(t => p.group ? t.group === p.group : (!t.group && t.canonical === p.canonical));
+    if (targets.length === 0) return;
+    const newVal = !isFav(p);
+    const batch = db.batch();
+    targets.forEach(t => batch.update(listingsCol.doc(t.id), { favorite: newVal }));
+    batch.commit().catch(err => showStatus('Could not update favourite (' + (err.code || err.message) + ').', true));
+  }
+
+  const editModal = document.getElementById('editModal');
+  const editError = document.getElementById('editError');
+  let editingId = null;
+
+  function showModal(el) { el.classList.remove('hidden'); el.classList.add('flex'); }
+  function hideModal(el) { el.classList.add('hidden'); el.classList.remove('flex'); }
+
+  function openEdit(item) {
+    editingId = item ? item.id : null;
+    document.getElementById('editTitle').textContent = item ? 'Edit listing' : 'Add product';
+    document.getElementById('fName').value = item ? item.canonical : '';
+    document.getElementById('fRetailer').value = item ? (item.retailer || 'Woolworths') : 'Woolworths';
+    document.getElementById('fUrl').value = item ? item.url : '';
+    document.getElementById('fImage').value = item ? item.imageUrl : '';
+    document.getElementById('fGroup').value = item ? item.group : '';
+    document.getElementById('fFav').checked = item ? item.favorite : false;
+    document.getElementById('fActive').checked = item ? item.active : true;
+    editError.textContent = '';
+    showModal(editModal);
+  }
+  const closeEdit = () => hideModal(editModal);
+
+  function deriveId(retailer, url) {
+    let m;
+    if (retailer === 'Chemist Warehouse' && (m = url.match(/\/buy\/(\d+)/))) return 'cw-' + m[1];
+    if (retailer === 'Woolworths' && (m = url.match(/\/productdetails\/(\d+)/))) return 'ww-' + m[1];
+    return '';
+  }
+
+  async function saveEdit() {
+    const name = cleanText(document.getElementById('fName').value);
+    const retailer = document.getElementById('fRetailer').value;
+    const url = document.getElementById('fUrl').value.trim();
+    const imageUrl = document.getElementById('fImage').value.trim();
+    const group = cleanText(document.getElementById('fGroup').value);
+    if (!name) { editError.textContent = 'Please enter a name.'; return; }
+    if (url && !/^https:\/\//i.test(url)) { editError.textContent = 'Product URL must start with https://'; return; }
+    if (imageUrl && !/^https:\/\//i.test(imageUrl)) { editError.textContent = 'Image URL must start with https://'; return; }
+    const data = {
+      name, retailer, url, imageUrl, group,
+      favorite: document.getElementById('fFav').checked,
+      active: document.getElementById('fActive').checked
+    };
+    const saveBtn = document.getElementById('editSaveBtn');
+    saveBtn.disabled = true;
+    try {
+      if (editingId) {
+        await listingsCol.doc(editingId).update(data);
+      } else {
+        const id = deriveId(retailer, url);
+        if (id && findLink(id)) { editError.textContent = 'That product is already tracked.'; return; }
+        const ref = id ? listingsCol.doc(id) : listingsCol.doc();
+        await ref.set(Object.assign({}, data, { createdAt: firebase.firestore.FieldValue.serverTimestamp() }));
+      }
+      closeEdit();
+    } catch (err) {
+      editError.textContent = 'Could not save (' + (err.code || err.message) + ').';
+    } finally {
+      saveBtn.disabled = false;
+    }
+  }
+
+  const deleteModal = document.getElementById('deleteModal');
+  let deletingId = null;
+  function openDelete(item) {
+    deletingId = item.id;
+    const store = item.retailer === 'Woolworths' ? 'Woolworths' : (item.retailer || 'store');
+    document.getElementById('deleteText').textContent = item.canonical + ' (' + store + ')';
+    showModal(deleteModal);
+  }
+  const closeDelete = () => hideModal(deleteModal);
+
+  document.getElementById('addBtn').addEventListener('click', () => openEdit(null));
+  document.getElementById('editCloseBtn').addEventListener('click', closeEdit);
+  document.getElementById('editCancelBtn').addEventListener('click', closeEdit);
+  document.getElementById('editSaveBtn').addEventListener('click', saveEdit);
+  document.getElementById('deleteCancelBtn').addEventListener('click', closeDelete);
+  document.getElementById('deleteConfirmBtn').addEventListener('click', () => {
+    const id = deletingId;
+    closeDelete();
+    if (!id) return;
+    if (selectedCanonical) selectedCanonical = null;
+    listingsCol.doc(id).delete()
+      .catch(err => showStatus('Could not delete (' + (err.code || err.message) + ').', true));
+  });
 
   // Hide sticky header while scrolling down and bring it back when scrolling up
   let lastScrollY = window.scrollY;
