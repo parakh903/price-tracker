@@ -1,0 +1,33 @@
+name: Test browser access
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Try the stores in a browser
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+          cat > t.py <<'EOF'
+          from playwright.sync_api import sync_playwright
+          UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+          URLS = [
+              ("WW page", "https://www.woolworths.com.au/shop/productdetails/283197"),
+              ("CW page", "https://www.chemistwarehouse.com.au/buy/69810"),
+          ]
+          with sync_playwright() as p:
+              b = p.chromium.launch(args=["--disable-blink-features=AutomationControlled"])
+              ctx = b.new_context(user_agent=UA, locale="en-AU", timezone_id="Australia/Sydney", viewport={"width": 1280, "height": 900})
+              for name, u in URLS:
+                  pg = ctx.new_page()
+                  try:
+                      r = pg.goto(u, wait_until="domcontentloaded", timeout=45000)
+                      pg.wait_for_timeout(8000)
+                      txt = pg.inner_text("body")
+                      print("===", name, "status", r.status if r else None, "| title:", pg.title())
+                      print("has $:", "$" in txt, "| first 200:", txt[:200].replace("\n", " "))
+                  except Exception as e:
+                      print("===", name, "ERROR", str(e)[:200])
+              b.close()
+          EOF
+          python t.py
