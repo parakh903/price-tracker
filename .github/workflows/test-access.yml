@@ -1,0 +1,19 @@
+name: Test store access
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Try the stores
+        run: |
+          UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+          probe() {
+            echo "=== $1"
+            curl -sL -A "$UA" -o out.txt -w "status=%{http_code} size=%{size_download}\n" "$2"
+            echo "has price text: $(grep -ci 'price' out.txt)"
+            head -c 300 out.txt | tr '\n' ' '
+            echo
+          }
+          probe "WW page" "https://www.woolworths.com.au/shop/productdetails/283197"
+          probe "WW api" "https://www.woolworths.com.au/apis/ui/product/detail/283197"
+          probe "CW page" "https://www.chemistwarehouse.com.au/buy/69810"
