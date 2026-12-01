@@ -35,6 +35,10 @@
           class="shrink-0 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-600 transition">
           + Add
         </button>
+        <button id="importBtn" type="button" title="Paste an import block"
+          class="shrink-0 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 transition">
+          Import
+        </button>
         <button id="signOutBtn" type="button" title="Sign out"
           class="shrink-0 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 transition">
           Sign out
@@ -116,6 +120,23 @@
       <div class="flex justify-end gap-2">
         <button id="editCancelBtn" type="button" class="px-4 py-2 text-sm font-medium rounded-lg border border-neutral-700 text-neutral-300 hover:bg-neutral-800">Cancel</button>
         <button id="editSaveBtn" type="button" class="px-4 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-600">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import modal -->
+  <div id="importModal" class="fixed inset-0 bg-black/70 hidden items-start sm:items-center justify-center p-3 z-40 overflow-y-auto">
+    <div class="bg-neutral-900 border border-neutral-700 rounded-2xl max-w-lg w-full p-5 shadow-xl space-y-3 text-neutral-100 my-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-white">Import products</h3>
+        <button id="importCloseBtn" type="button" class="text-neutral-400 hover:text-neutral-200 text-2xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-neutral-400">Paste the import block from Claude. Products already tracked are skipped, never overwritten.</p>
+      <textarea id="importText" rows="8" placeholder='[{"name": "...", "retailer": "Woolworths", "url": "https://...", "imageUrl": "https://...", "group": "", "favorite": true}]' class="w-full px-3 py-2 text-sm rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono"></textarea>
+      <p id="importMsg" class="text-xs min-h-[1rem] text-red-300 whitespace-pre-line"></p>
+      <div class="flex justify-end gap-2">
+        <button id="importCancelBtn" type="button" class="px-4 py-2 text-sm font-medium rounded-lg border border-neutral-700 text-neutral-300 hover:bg-neutral-800">Close</button>
+        <button id="importRunBtn" type="button" class="px-4 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-600">Import</button>
       </div>
     </div>
   </div>
@@ -1250,6 +1271,60 @@
     showModal(deleteModal);
   }
   const closeDelete = () => hideModal(deleteModal);
+
+  // ---------- Import block pasted from chat ----------
+  const importModal = document.getElementById('importModal');
+  const importText = document.getElementById('importText');
+  const importMsg = document.getElementById('importMsg');
+
+  async function runImport() {
+    importMsg.className = 'text-xs min-h-[1rem] text-red-300 whitespace-pre-line';
+    const raw = importText.value.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    let arr;
+    try { arr = JSON.parse(raw); } catch (e) { importMsg.textContent = 'That is not valid JSON. Paste the block exactly as given.'; return; }
+    if (!Array.isArray(arr)) arr = [arr];
+    if (arr.length === 0 || arr.length > 100) { importMsg.textContent = 'Import between 1 and 100 products at a time.'; return; }
+    const seenIds = new Set(trackedLinks.map(t => t.id));
+    const seenUrls = new Set(trackedLinks.map(t => t.url).filter(Boolean));
+    const toAdd = [], skipped = [], bad = [];
+    arr.forEach((x, i) => {
+      x = x || {};
+      const name = cleanText(x.name);
+      const retailer = normRetailer(x.retailer || x.store);
+      const url = String(x.url || '').trim();
+      const imageUrl = String(x.imageUrl || x.image || '').trim();
+      const label = name || ('item ' + (i + 1));
+      if (!name || (retailer !== 'Woolworths' && retailer !== 'Chemist Warehouse') ||
+          (url && !/^https:\/\//i.test(url)) || (imageUrl && !/^https:\/\//i.test(imageUrl))) { bad.push(label); return; }
+      const id = deriveId(retailer, url);
+      const short = label + ' (' + (retailer === 'Woolworths' ? 'WW' : 'CW') + ')';
+      if ((id && seenIds.has(id)) || (url && seenUrls.has(url))) { skipped.push(short); return; }
+      if (id) seenIds.add(id);
+      if (url) seenUrls.add(url);
+      toAdd.push({ id, data: { name, retailer, url, imageUrl, group: cleanText(x.group), favorite: !!(x.favorite || x.favourite), active: x.active !== false } });
+    });
+    if (toAdd.length) {
+      const batch = db.batch();
+      toAdd.forEach(it => {
+        const ref = it.id ? listingsCol.doc(it.id) : listingsCol.doc();
+        batch.set(ref, Object.assign({}, it.data, { createdAt: firebase.firestore.FieldValue.serverTimestamp() }));
+      });
+      try { await batch.commit(); }
+      catch (err) { importMsg.textContent = 'Could not import (' + (err.code || err.message) + ').'; return; }
+    }
+    let msg = 'Added ' + toAdd.length + ' listing' + (toAdd.length === 1 ? '' : 's') + '.';
+    if (skipped.length) msg += '\nSkipped (already tracked): ' + skipped.join(', ');
+    if (bad.length) msg += '\nSkipped (invalid): ' + bad.join(', ');
+    importMsg.className = 'text-xs min-h-[1rem] whitespace-pre-line ' + (toAdd.length ? 'text-teal-300' : 'text-amber-300');
+    importMsg.textContent = msg;
+    if (toAdd.length) importText.value = '';
+  }
+
+  document.getElementById('importBtn').addEventListener('click', () => { importMsg.textContent = ''; showModal(importModal); });
+  const closeImport = () => hideModal(importModal);
+  document.getElementById('importCloseBtn').addEventListener('click', closeImport);
+  document.getElementById('importCancelBtn').addEventListener('click', closeImport);
+  document.getElementById('importRunBtn').addEventListener('click', runImport);
 
   document.getElementById('addBtn').addEventListener('click', () => openEdit(null));
   document.getElementById('editCloseBtn').addEventListener('click', closeEdit);
