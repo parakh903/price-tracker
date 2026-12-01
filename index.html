@@ -1074,8 +1074,41 @@
   const auth = firebase.auth();
   const db = firebase.firestore();
   const listingsCol = db.collection('listings');
+  const pricesCol = db.collection('prices');
   let unsubListings = null;
+  let unsubPrices = null;
+  let pricesById = {};
   let authNotice = '';
+
+  // Builds the dashboard's price rows from prices/{listingId} docs (history list inside each doc)
+  function rebuildRows() {
+    const rows = [];
+    trackedLinks.forEach(tl => {
+      const doc = pricesById[tl.id];
+      if (!doc || !Array.isArray(doc.history)) return;
+      doc.history.forEach(h => {
+        const hasPrice = typeof h.price === 'number' && h.price > 0;
+        const oos = h.inStock === false || !hasPrice;
+        rows.push({
+          date: h.d || String(h.t || '').slice(0, 10),
+          canonical: tl.canonical,
+          retailer: tl.retailer,
+          price: hasPrice ? h.price : null,
+          rrp: typeof h.rrp === 'number' ? h.rrp : 0,
+          imageUrl: tl.imageUrl || '',
+          unitPrice: h.unitPrice || '',
+          url: tl.url || '',
+          fullName: doc.name || tl.canonical,
+          promo: h.promo || (oos ? 'Out of Stock' : ''),
+          group: tl.group || '',
+          favorite: !!tl.favorite,
+          outOfStock: oos && !hasPrice,
+          cycle: 0
+        });
+      });
+    });
+    allRows = rows.filter(r => r.date);
+  }
 
   const signInScreen = document.getElementById('signInScreen');
   const signInMsg = document.getElementById('signInMsg');
@@ -1121,7 +1154,10 @@
 
   auth.onAuthStateChanged(user => {
     if (unsubListings) { unsubListings(); unsubListings = null; }
+    if (unsubPrices) { unsubPrices(); unsubPrices = null; }
     if (!user) {
+      pricesById = {};
+      allRows = [];
       trackedLinks = [];
       renderAll();
       showSignIn(authNotice);
@@ -1147,11 +1183,20 @@
           active: x.active !== false
         };
       });
+      rebuildRows();
       refreshGroupList();
       document.getElementById('statusBanner').classList.add('hidden');
       renderAll();
     }, err => {
       showStatus('Could not read listings (' + (err.code || err.message) + ').', true);
+    });
+    unsubPrices = pricesCol.onSnapshot(snap => {
+      pricesById = {};
+      snap.docs.forEach(d => { pricesById[d.id] = d.data(); });
+      rebuildRows();
+      renderAll();
+    }, err => {
+      showStatus('Could not read prices (' + (err.code || err.message) + ').', true);
     });
   });
 
