@@ -15,15 +15,24 @@
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
     .row-active {
-      background-color: #f0fdfa !important;
-      border-left: 3px solid #0f766e;
+      background-color: #042f2e !important;
+      border-left: 3px solid #2dd4bf;
     }
+    .glass-bar {
+      background: rgba(10, 10, 10, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0a0a0a; }
+    ::-webkit-scrollbar-thumb { background: #262626; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #404040; }
   </style>
 </head>
 <body class="bg-black text-neutral-100 min-h-screen overflow-x-hidden">
 
   <!-- Sticky Search & Filter Header Bar -->
-  <header id="topHeader" class="bg-neutral-950/95 backdrop-blur border-b border-neutral-800 sticky top-0 z-20 transition-transform duration-200 will-change-transform">
+  <header id="topHeader" class="glass-bar border-b border-neutral-800 sticky top-0 z-20 transition-transform duration-200 will-change-transform">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-1.5 space-y-1">
       <div class="flex items-center gap-2">
         <input id="searchInput" type="search" placeholder="Search tracked products..."
@@ -167,28 +176,27 @@
 
 <script>
 (function() {
-  function normalizeImageUrl(raw) {
-    if (!raw) return '';
-    const s = String(raw).trim();
-    if (!s) return '';
-    try {
-      if (s.includes('/_next/image')) {
-        const u = new URL(s);
-        const inner = u.searchParams.get('url');
-        if (inner) return decodeURIComponent(inner);
-      }
-    } catch (e) {
-      const m = s.match(/[?&]url=([^&]+)/i);
-      if (m && m[1]) {
-        try { return decodeURIComponent(m[1]); } catch (_) {}
-      }
-    }
-    return s;
-  }
-
   /**
    * Validates whether a value is a positive finite price number.
    */
+  function escapeHtml(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function escapeAttr(s) {
+    return escapeHtml(s).replace(/`/g, '&#96;');
+  }
+
+  function safeHttpUrl(u) {
+    const s = String(u || '').trim();
+    return /^https?:\/\//i.test(s) ? s : '';
+  }
+
   function isValidPrice(v) {
     return typeof v === 'number' && Number.isFinite(v) && v > 0;
   }
@@ -322,7 +330,7 @@
       const storeLatest = [];
 
       p.retailers.forEach((arr, store) => {
-        arr.sort((a, b) => a.date.localeCompare(b.date));
+        arr.sort((a, b) => (parseDateMs(a.date) || 0) - (parseDateMs(b.date) || 0) || String(a.date).localeCompare(String(b.date)));
         const latest = arr[arr.length - 1];
         const latestHasPrice = isValidPrice(latest.price);
         const isWatchlistUnlogged = !!latest.watchlistUnlogged || /watchlist\s*\/\s*no\s*price\s*yet/i.test(latest.promo || '');
@@ -507,7 +515,12 @@
       const ga = groupStats.get(gaKey);
       const gb = groupStats.get(gbKey);
       if (gaKey !== gbKey) {
-        if (sortMode === 'lowest' && gb.maxLow !== ga.maxLow) return gb.maxLow - ga.maxLow;
+        if (sortMode === 'lowest') {
+          if (gb.maxLow !== ga.maxLow) return gb.maxLow - ga.maxLow;
+          const aPrice = isValidPrice(a.bestNow) ? a.bestNow : Infinity;
+          const bPrice = isValidPrice(b.bestNow) ? b.bestNow : Infinity;
+          if (aPrice !== bPrice) return aPrice - bPrice;
+        }
         if (gb.maxDisc !== ga.maxDisc) return gb.maxDisc - ga.maxDisc;
         return gaKey.localeCompare(gbKey);
       }
@@ -735,22 +748,23 @@
             : hasPrice
             ? '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-emerald-950 text-emerald-300 border border-emerald-800/70">Price Logged</span>'
             : '<span class="px-2 py-0.5 text-[10px] font-medium rounded bg-amber-950 text-amber-300 border border-amber-700/70">Watchlist / No Price Yet</span>';
-          const cleanThumbUrl = normalizeImageUrl(item.imageUrl);
-          const thumb = cleanThumbUrl
-            ? `<img src="${cleanThumbUrl}" alt="${item.canonical}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='https://placehold.co/80x80/171717/d4d4d4?text=Item';" class="w-14 h-14 rounded-lg object-contain bg-white p-1 border border-neutral-700 shrink-0" />`
+          const safeImg = safeHttpUrl(item.imageUrl);
+          const safeUrl = safeHttpUrl(item.url);
+          const thumb = safeImg
+            ? `<img src="${escapeAttr(safeImg)}" alt="${escapeAttr(item.canonical)}" onerror="this.onerror=null;this.src='https://placehold.co/80x80/171717/d4d4d4?text=Item';" class="w-14 h-14 rounded-lg object-contain bg-white p-1 border border-neutral-700 shrink-0" />`
             : `<div class="w-14 h-14 rounded-lg bg-neutral-800 border border-neutral-700 shrink-0"></div>`;
           card.innerHTML = `
             ${thumb}
             <div class="flex-1 min-w-0 space-y-1">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-white leading-snug break-words">${item.canonical}</span>
+                <span class="text-xs font-semibold text-white leading-snug break-words">${escapeHtml(item.canonical)}</span>
                 ${badge}
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 ${statusPill}
-                ${item.group ? `<span class="text-[10px] text-purple-300">Group: ${item.group}</span>` : ''}
+                ${item.group ? `<span class="text-[10px] text-purple-300">Group: ${escapeHtml(item.group)}</span>` : ''}
               </div>
-              ${item.url ? `<a href="${item.url}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] text-teal-400 hover:underline">Open product page &rarr;</a>` : ''}
+              ${safeUrl ? `<a href="${escapeAttr(safeUrl)}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] text-teal-400 hover:underline">Open product page &rarr;</a>` : ''}
               ${listingBtns(item)}
             </div>
           `;
@@ -820,10 +834,10 @@
           : `cursor-pointer rounded-xl border ${tierCard} ${lowestAccent} p-3.5 transition flex flex-col justify-between gap-2.5`;
 
         const initials = p.canonical.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
-        const cleanThumbUrl = normalizeImageUrl(p.imageUrl);
-        const thumbHtml = cleanThumbUrl
-          ? `<img src="${cleanThumbUrl}" alt="${p.canonical}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='https://placehold.co/112x112/171717/d4d4d4?text=${encodeURIComponent(initials || 'SKU')}';" class="w-20 h-20 sm:w-28 sm:h-28 rounded-xl object-contain bg-white p-1 border border-neutral-700" />`
-          : `<div class="w-20 h-20 sm:w-28 sm:h-28 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 text-lg font-bold flex items-center justify-center">${initials}</div>`;
+        const safeImg = safeHttpUrl(p.imageUrl);
+        const thumbHtml = safeImg
+          ? `<img src="${escapeAttr(safeImg)}" alt="${escapeAttr(p.canonical)}" onerror="this.onerror=null;this.src='https://placehold.co/112x112/171717/d4d4d4?text=${encodeURIComponent(initials || 'SKU')}';" class="w-20 h-20 sm:w-28 sm:h-28 rounded-xl object-contain bg-white p-1 border border-neutral-700" />`
+          : `<div class="w-20 h-20 sm:w-28 sm:h-28 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 text-lg font-bold flex items-center justify-center">${escapeHtml(initials)}</div>`;
         const bestStoreObj = p.storeLatest.find(x => x.store === p.bestNowStore) || {};
         const bestPackTag = bestStoreObj.packSize ? ` &middot; ${bestStoreObj.packSize}` : '';
         const bestStoreCls = p.bestNowStore === 'Woolworths' ? 'text-teal-300' : 'text-indigo-300';
@@ -831,7 +845,7 @@
         const lowStoreCls = p.lowStore === 'Woolworths' ? 'text-teal-300' : 'text-indigo-300';
         const lowStoreShort = p.lowStore === 'Woolworths' ? 'WW' : 'CW';
 
-        const starBtnHtml = `<button type="button" class="fav-star-btn inline-block mr-1 align-baseline text-sm leading-none ${isFav(p) ? 'text-amber-400' : 'text-neutral-500 hover:text-amber-300'}" title="${p.group ? 'Favorite group: ' + p.group : 'Favorite product'}">${isFav(p) ? '★' : '☆'}</button>`;
+        const starBtnHtml = `<button type="button" class="fav-star-btn inline-block mr-1 align-baseline text-sm leading-none ${isFav(p) ? 'text-amber-400' : 'text-neutral-500 hover:text-amber-300'}" title="${escapeAttr(p.group ? 'Favorite group: ' + p.group : 'Favorite product')}">${isFav(p) ? '★' : '☆'}</button>`;
 
         const nowPriceHtml = hasBestNow
           ? `<div class="text-sm font-bold whitespace-nowrap ${isAtLowest ? 'text-emerald-300' : 'text-white'}">$${p.bestNow.toFixed(2)} ${p.bestRrp > p.bestNow ? `<span class="text-[11px] font-normal text-neutral-400 line-through">$${p.bestRrp.toFixed(2)}</span>` : ''}</div>`
@@ -876,7 +890,7 @@
           <div class="flex items-stretch gap-2.5 sm:gap-3">
             <div class="w-20 sm:w-28 shrink-0 flex flex-col gap-1.5">
               ${thumbHtml}
-              <h3 class="text-xs font-semibold text-white leading-snug break-words">${starBtnHtml}${p.canonical}</h3>
+              <h3 class="text-xs font-semibold text-white leading-snug break-words">${starBtnHtml}${escapeHtml(p.canonical)}</h3>
             </div>
             <div class="flex-1 min-w-0 flex flex-col justify-between gap-2">
               <div class="grid grid-cols-2 gap-2">
@@ -900,7 +914,7 @@
                   <div class="text-[11px] font-medium text-neutral-200">${p.predNextLabel === 'At Lowest Now' ? '<span class="inline-block px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 font-semibold">At Lowest Now</span>' : p.predNextLabel}</div>
                 </div>
               </div>
-              ${p.group ? `<div class="flex items-center justify-between gap-2 text-[10px] pt-1 border-t border-neutral-800/80 text-purple-300"><span class="truncate">${isGroupChild ? '↳ ' : ''}${p.group}</span>${isGroupTop ? `<button type="button" class="group-toggle-btn shrink-0 px-2 py-0.5 rounded bg-purple-950/80 border border-purple-700/70 text-purple-200 hover:bg-purple-900 font-semibold" data-group="${p.group.replace(/"/g, '&quot;')}">${isExpanded ? 'Hide ' + extraCount + ' &#9650;' : '+' + extraCount + ' more &#9660;'}</button>` : ''}</div>` : ''}
+              ${p.group ? `<div class="flex items-center justify-between gap-2 text-[10px] pt-1 border-t border-neutral-800/80 text-purple-300"><span class="truncate">${isGroupChild ? '↳ ' : ''}${escapeHtml(p.group)}</span>${isGroupTop ? `<button type="button" class="group-toggle-btn shrink-0 px-2 py-0.5 rounded bg-purple-950/80 border border-purple-700/70 text-purple-200 hover:bg-purple-900 font-semibold" data-group="${escapeAttr(p.group)}">${isExpanded ? 'Hide ' + extraCount + ' &#9650;' : '+' + extraCount + ' more &#9660;'}</button>` : ''}</div>` : ''}
               ${otherStoreHtml}
             </div>
           </div>
@@ -914,8 +928,9 @@
             const badgeCls = isWW
               ? 'bg-teal-950 text-teal-300 border-teal-800'
               : 'bg-indigo-950 text-indigo-300 border-indigo-800';
-            const linkHtml = s.url
-              ? `<a href="${s.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-teal-300 text-[11px] font-semibold border border-neutral-700 transition">Open ${isWW ? 'Woolworths' : 'Chemist Warehouse'} &rarr;</a>`
+            const safeStoreUrl = safeHttpUrl(s.url);
+            const linkHtml = safeStoreUrl
+              ? `<a href="${escapeAttr(safeStoreUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-teal-300 text-[11px] font-semibold border border-neutral-700 transition">Open ${isWW ? 'Woolworths' : 'Chemist Warehouse'} &rarr;</a>`
               : '';
             const sHasPrice = isValidPrice(s.price);
             const sHasLow = isValidPrice(s.low);
@@ -932,7 +947,7 @@
                     <span class="px-2 py-0.5 text-[11px] font-semibold rounded border ${badgeCls}">${s.store}</span>
                     ${s.promo ? `<span class="text-[10px] text-amber-300 font-medium">${s.promo}</span>` : ''}
                   </div>
-                  <div class="text-xs font-medium text-white leading-snug">${s.fullName || p.canonical}</div>
+                  <div class="text-xs font-medium text-white leading-snug">${escapeHtml(s.fullName || p.canonical)}</div>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-neutral-800/80 text-[11px]">
                   <div class="text-neutral-300">
@@ -960,12 +975,13 @@
                     const sibPriceDisplay = isValidPrice(sib.bestNow)
                       ? `<strong class="text-white">$${sib.bestNow.toFixed(2)}</strong>`
                       : `<strong class="text-amber-300">${sib.anyWatchlistUnlogged ? 'No Price Yet' : 'Out of Stock'}</strong>`;
+                    const safeSibUrl = safeHttpUrl(sibUrl);
                     return `<div class="flex items-center justify-between gap-2 text-[11px] bg-neutral-950/70 border border-neutral-800 rounded px-2 py-1">
-                      <span class="text-neutral-200 truncate" title="${sib.canonical}">${sib.canonical}</span>
+                      <span class="text-neutral-200 truncate" title="${escapeAttr(sib.canonical)}">${escapeHtml(sib.canonical)}</span>
                       <span class="shrink-0 text-right">
                         ${sibPriceDisplay}
-                        ${sib.bestUnitPrice ? `<span class="text-teal-300 ml-1">(${sib.bestUnitPrice})</span>` : ''}
-                        ${sibUrl ? `<a href="${sibUrl}" target="_blank" rel="noopener noreferrer" class="text-teal-400 hover:underline ml-1.5">&nearr;</a>` : ''}
+                        ${sib.bestUnitPrice ? `<span class="text-teal-300 ml-1">(${escapeHtml(sib.bestUnitPrice)})</span>` : ''}
+                        ${safeSibUrl ? `<a href="${escapeAttr(safeSibUrl)}" target="_blank" rel="noopener noreferrer" class="text-teal-400 hover:underline ml-1.5">&nearr;</a>` : ''}
                       </span>
                     </div>`;
                   }).join('')}
@@ -1269,7 +1285,7 @@
 
   async function fetchFromWebhook(cfg) {
     const sep = cfg.url.includes('?') ? '&' : '?';
-    const resp = await fetch(cfg.url + sep + 'key=' + encodeURIComponent(cfg.key) + '&_t=' + Date.now(), { cache: 'no-store' });
+    const resp = await fetch(cfg.url + sep + 'key=' + encodeURIComponent(cfg.key), { cache: 'no-store' });
     if (!resp.ok) throw new Error('Webhook HTTP ' + resp.status);
     const json = await resp.json();
     if (!json || !json.ok || !Array.isArray(json.items)) {
