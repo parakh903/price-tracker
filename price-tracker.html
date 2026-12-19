@@ -102,6 +102,7 @@
         <h3 id="editTitle" class="text-lg font-bold text-white">Add product</h3>
         <button id="editCloseBtn" type="button" class="text-neutral-400 hover:text-neutral-200 text-2xl leading-none">&times;</button>
       </div>
+      <p id="addNote" class="text-xs text-neutral-400">Paste the product link. The store and name are filled in for you (you can change the name). The image and price arrive on the next sync.</p>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Name</span>
         <input id="fName" type="text" placeholder="e.g. Sukin Hydrating Shampoo 500ml" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Store</span>
@@ -110,7 +111,7 @@
           <option value="Chemist Warehouse">Chemist Warehouse</option>
         </select></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Product page URL</span>
-        <input id="fUrl" type="url" placeholder="https://..." class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
+        <input id="fUrl" type="url" placeholder="Paste the product page link" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /><span id="fHint" class="block text-xs text-teal-300 min-h-[1rem]"></span></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Image URL (optional)</span>
         <input id="fImage" type="url" placeholder="https://..." class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Group (optional, e.g. other sizes of the same product)</span>
@@ -1754,12 +1755,66 @@
   function showModal(el) { el.classList.remove('hidden'); el.classList.add('flex'); }
   function hideModal(el) { el.classList.add('hidden'); el.classList.remove('flex'); }
 
+  // ----- Add / Edit form helpers -----
+  const fNameEl = document.getElementById('fName');
+  const fUrlEl = document.getElementById('fUrl');
+  const fHintEl = document.getElementById('fHint');
+  let nameTouched = false;
+
+  function detectRetailer(url) {
+    if (/^https:\/\/([a-z0-9-]+\.)*chemistwarehouse\.com\.au\//i.test(url)) return 'Chemist Warehouse';
+    if (/^https:\/\/([a-z0-9-]+\.)*woolworths\.com\.au\//i.test(url)) return 'Woolworths';
+    return '';
+  }
+
+  function cleanProductUrl(raw) {
+    return String(raw || '').trim().split('#')[0].split('?')[0];
+  }
+
+  function guessNameFromUrl(url) {
+    const m = url.match(/\/buy\/\d+[-\/]([^\/?#]+)/i) || url.match(/\/productdetails\/\d+\/([^\/?#]+)/i);
+    if (!m) return '';
+    const small = new Set(['and', 'of', 'with', 'for', 'in', 'the', 'to', 'a']);
+    return m[1].split('-').filter(Boolean).map((w, i) => {
+      const lw = w.toLowerCase();
+      const u = lw.match(/^(\d+(?:\.\d+)?)(ml|l|g|kg|mg|mcg|pk|pack|s)$/);
+      if (u) return u[1] + u[2];
+      const iu = lw.match(/^(\d+)iu$/);
+      if (iu) return iu[1] + 'IU';
+      if (i > 0 && small.has(lw)) return lw;
+      return lw.charAt(0).toUpperCase() + lw.slice(1);
+    }).join(' ');
+  }
+
+  function setAddMode(on) {
+    const lbl = id => document.getElementById(id).closest('label');
+    const nameLbl = lbl('fName'), urlLbl = lbl('fUrl'), storeLbl = lbl('fRetailer'), imgLbl = lbl('fImage');
+    document.getElementById('addNote').classList.toggle('hidden', !on);
+    storeLbl.classList.toggle('hidden', on);
+    imgLbl.classList.toggle('hidden', on);
+    // Add: link first, then name. Edit: name, store, link, image (original order).
+    if (on) nameLbl.parentNode.insertBefore(urlLbl, nameLbl);
+    else imgLbl.parentNode.insertBefore(urlLbl, imgLbl);
+  }
+
+  fNameEl.addEventListener('input', () => { nameTouched = true; });
+  fUrlEl.addEventListener('input', () => {
+    if (editingId) { fHintEl.textContent = ''; return; }
+    const url = cleanProductUrl(fUrlEl.value);
+    const store = detectRetailer(url);
+    fHintEl.textContent = !url ? '' : (store ? ('Store: ' + store) : '');
+    if (!nameTouched && store) fNameEl.value = guessNameFromUrl(url);
+  });
+
   function openEdit(item) {
     editingId = item ? item.id : null;
+    nameTouched = false;
+    setAddMode(!item);
+    fHintEl.textContent = '';
     document.getElementById('editTitle').textContent = item ? 'Edit listing' : 'Add product';
-    document.getElementById('fName').value = item ? item.canonical : '';
+    fNameEl.value = item ? item.canonical : '';
     document.getElementById('fRetailer').value = item ? (item.retailer || 'Woolworths') : 'Woolworths';
-    document.getElementById('fUrl').value = item ? item.url : '';
+    fUrlEl.value = item ? item.url : '';
     document.getElementById('fImage').value = item ? item.imageUrl : '';
     document.getElementById('fGroup').value = item ? item.group : '';
     document.getElementById('fFav').checked = item ? item.favorite : false;
@@ -1769,10 +1824,19 @@
   const closeEdit = () => hideModal(editModal);
 
   function saveEdit() {
+    const adding = !editingId;
     const canonical = cleanText(document.getElementById('fName').value);
-    const retailer = document.getElementById('fRetailer').value;
-    const url = document.getElementById('fUrl').value.trim();
-    const imageUrl = document.getElementById('fImage').value.trim();
+    let url = document.getElementById('fUrl').value.trim();
+    let retailer = document.getElementById('fRetailer').value;
+    let imageUrl = document.getElementById('fImage').value.trim();
+    if (adding) {
+      url = cleanProductUrl(url);
+      if (!url) { editError.textContent = 'Please paste the product page link.'; return; }
+      retailer = detectRetailer(url);
+      if (!retailer) { editError.textContent = 'Only Chemist Warehouse and Woolworths links (https://...) can be added.'; return; }
+      if (!deriveId(retailer, url)) { editError.textContent = 'That does not look like a product page link. Open the product itself and copy its link.'; return; }
+      imageUrl = '';
+    }
     const group = cleanText(document.getElementById('fGroup').value);
     if (!canonical) { editError.textContent = 'Please enter a name.'; return; }
     if (url && !/^https:\/\//i.test(url)) { editError.textContent = 'Product URL must start with https://'; return; }
@@ -1898,7 +1962,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 2';
+  const APP_VERSION = 'v2 stage 2.1';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
