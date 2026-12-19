@@ -1229,11 +1229,26 @@
       if (t.group) groupByKey.set(k, t.group);
     });
 
+    // Edits not yet saved to the sheet (name / link / image) are shown on the product's history lines too
+    const pendingByOldKey = new Map();
+    baseTrackedLinks.forEach(b => {
+      const patch = ov.updated[b.id];
+      if (patch && ('canonical' in patch || 'url' in patch || 'imageUrl' in patch)) {
+        pendingByOldKey.set(`${b.canonical}::${b.retailer}`, patch);
+      }
+    });
+
     allRows = baseHistoryRows.map(r => {
-      const k = `${r.canonical}::${r.retailer}`;
-      return Object.assign({}, r, {
-        favorite: favByKey.has(k) ? favByKey.get(k) : !!r.favorite,
-        group: groupByKey.get(k) || r.group || ''
+      const pp = pendingByOldKey.get(`${r.canonical}::${r.retailer}`);
+      const row = pp ? Object.assign({}, r, {
+        canonical: 'canonical' in pp ? pp.canonical : r.canonical,
+        url: 'url' in pp ? pp.url : r.url,
+        imageUrl: 'imageUrl' in pp ? pp.imageUrl : r.imageUrl
+      }) : r;
+      const k = `${row.canonical}::${row.retailer}`;
+      return Object.assign({}, row, {
+        favorite: favByKey.has(k) ? favByKey.get(k) : !!row.favorite,
+        group: groupByKey.get(k) || row.group || ''
       });
     });
 
@@ -1545,7 +1560,7 @@
   }
 
   // ---------- Saving favourites and groups to the sheet ----------
-  const SYNC_FIELDS = ['favorite', 'group'];
+  const SYNC_FIELDS = ['favorite', 'group', 'canonical', 'url', 'imageUrl'];
   let flushing = false;
   let lastSendError = '';
 
@@ -1648,11 +1663,21 @@
     });
     const data = await resp.json();
     if (!data || !data.ok || !Array.isArray(data.results)) throw new Error((data && data.error) || 'save failed');
+    if (!data.editSync && jobs.some(j => ['canonical', 'url', 'imageUrl'].some(f => f in j.set))) {
+      throw new Error('sheet script is not updated - redeploy Code.gs as a new version');
+    }
     const ov = loadLocalOverrides();
-    let missing = 0;
+    let missing = 0, refused = '', identityChanged = false;
     jobs.forEach((j, i) => {
       const r = data.results[i];
       if (!r || r.status === 'not_found') { missing++; return; }
+      if (r.status === 'conflict' || r.status === 'invalid') {
+        // refused by the sheet: drop the edit so it does not retry forever, and say why
+        delete ov.updated[j.id];
+        refused = (j.base.canonical + ': ' + (r.reason || 'not accepted') + '. Edit not saved.');
+        return;
+      }
+      if ('canonical' in j.set || 'url' in j.set) identityChanged = true;
       const patch = ov.updated[j.id];
       Object.keys(j.set).forEach(f => {
         j.base[f] = j.set[f];
@@ -1662,6 +1687,8 @@
     });
     saveLocalOverrides(ov);
     if (missing) lastSendError = missing + ' not found in sheet';
+    if (refused) { showStatus(refused, true); }
+    return identityChanged;
   }
 
   async function flushPending() {
@@ -1682,7 +1709,7 @@
     try {
       if (adds.length) reload = await sendAdds(cfg, adds);
       const jobs = pendingJobs();
-      if (jobs.length) await sendUpdates(cfg, jobs);
+      if (jobs.length && await sendUpdates(cfg, jobs)) reload = true;
     } catch (e) {
       lastSendError = (e && e.message) || 'network error';
     } finally {
@@ -1814,6 +1841,7 @@
     document.getElementById('editTitle').textContent = item ? 'Edit listing' : 'Add product';
     fNameEl.value = item ? item.canonical : '';
     document.getElementById('fRetailer').value = item ? (item.retailer || 'Woolworths') : 'Woolworths';
+    document.getElementById('fRetailer').disabled = !!item; document.getElementById('fRetailer').style.opacity = item ? '0.5' : ''; // store is fixed once a product exists (history is kept per store)
     fUrlEl.value = item ? item.url : '';
     document.getElementById('fImage').value = item ? item.imageUrl : '';
     document.getElementById('fGroup').value = item ? item.group : '';
@@ -1837,6 +1865,12 @@
       if (!deriveId(retailer, url)) { editError.textContent = 'That does not look like a product page link. Open the product itself and copy its link.'; return; }
       imageUrl = '';
     }
+    if (!adding && url && url !== ((findLink(editingId) || {}).url || '')) {
+      url = cleanProductUrl(url);
+      const det = detectRetailer(url);
+      if (!det) { editError.textContent = 'Only Chemist Warehouse and Woolworths links (https://...) are accepted.'; return; }
+      if (det !== retailer) { editError.textContent = 'That link is for ' + det + ', but this product is tracked at ' + retailer + '.'; return; }
+    }
     const group = cleanText(document.getElementById('fGroup').value);
     if (!canonical) { editError.textContent = 'Please enter a name.'; return; }
     if (url && !/^https:\/\//i.test(url)) { editError.textContent = 'Product URL must start with https://'; return; }
@@ -1848,6 +1882,13 @@
     const ov = loadLocalOverrides();
     if (editingId) {
       const cur = findLink(editingId) || {};
+      const nm = canonical.toLowerCase();
+      if (canonical !== cur.canonical && trackedLinks.some(t => t.id !== editingId && t.retailer === retailer && String(t.canonical || '').trim().toLowerCase() === nm)) {
+        editError.textContent = 'Another product at ' + retailer + ' already has that name.'; return;
+      }
+      if (url && url !== cur.url && trackedLinks.some(t => t.id !== editingId && t.url === url)) {
+        editError.textContent = 'Another product already uses that link.'; return;
+      }
       const changed = {};
       Object.keys(data).forEach(k => { if (data[k] !== cur[k]) changed[k] = data[k]; });
       if (Object.keys(changed).length) ov.updated[editingId] = Object.assign({}, ov.updated[editingId], changed);
@@ -1962,7 +2003,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 2.1';
+  const APP_VERSION = 'v2 stage 2.2';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
