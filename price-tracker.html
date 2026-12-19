@@ -87,6 +87,7 @@
 
   <main class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 space-y-2">
     <div id="statusBanner" class="hidden rounded-xl px-3 py-2 text-xs font-medium"></div>
+    <button id="pendingBanner" type="button" class="hidden sticky top-2 z-30 shadow-lg w-full text-left rounded-xl px-3 py-2 text-xs font-medium bg-amber-950 text-amber-200 border border-amber-800"></button>
     <!-- Product Cards Grid -->
     <div id="productCardGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
   </main>
@@ -1181,6 +1182,16 @@
     } catch (e) {}
   }
 
+  // One-time: earlier local-only edits are dropped; the sheet is now the source of truth.
+  (function clearOldLocalEditsOnce() {
+    try {
+      if (!localStorage.getItem('rpt_sheet_truth_v1')) {
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.setItem('rpt_sheet_truth_v1', '1');
+      }
+    } catch (e) {}
+  })();
+
   let baseTrackedLinks = SEED_TRACKED_LINKS.slice();
   let baseHistoryRows = SEED_HISTORY_ROWS.slice();
 
@@ -1224,6 +1235,7 @@
 
     refreshGroupList();
     renderAll();
+    updatePendingBanner();
   }
 
   // Fetches a Google Sheet tab via Google Visualization JSONP (works on GitHub Pages without CORS issues when sheet is shared)
@@ -1338,6 +1350,29 @@
         };
       });
 
+    // Tracked Links straight from the sheet (favourite, group, active) when the script provides them
+    let sheetLinks = null;
+    if (Array.isArray(json.links)) {
+      const usedIds = new Set();
+      sheetLinks = json.links
+        .filter(t => t && String(t.canonical || '').trim())
+        .map(t => {
+          const canonical = String(t.canonical).trim();
+          const retailer = normRetailer(t.retailer);
+          const url = String(t.url || '').trim();
+          let id = deriveId(retailer, url) || ('nm::' + canonical + '::' + retailer);
+          while (usedIds.has(id)) id += '*';
+          usedIds.add(id);
+          return {
+            id, canonical, retailer, url,
+            imageUrl: String(t.imageUrl || '').trim(),
+            group: String(t.group || '').trim(),
+            favorite: parseBool(t.favorite, false),
+            active: parseBool(t.active, true)
+          };
+        });
+    }
+
     const linkMap = new Map();
     baseTrackedLinks.forEach(t => linkMap.set(t.canonical + '::' + t.retailer, Object.assign({}, t)));
     parsedRows.forEach(r => {
@@ -1363,7 +1398,7 @@
     });
 
     return {
-      links: Array.from(linkMap.values()),
+      links: sheetLinks || Array.from(linkMap.values()),
       rows: parsedRows
     };
   }
@@ -1386,6 +1421,7 @@
         } else {
           document.getElementById('statusBanner').classList.add('hidden');
         }
+        flushPending();
         return;
       }
 
@@ -1500,16 +1536,100 @@
     document.getElementById('groupList').innerHTML = names.map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
   }
 
+  // ---------- Saving favourites and groups to the sheet ----------
+  const SYNC_FIELDS = ['favorite', 'group'];
+  let flushing = false;
+  let lastSendError = '';
+
+  function pendingJobs() {
+    const ov = loadLocalOverrides();
+    const jobs = [];
+    Object.keys(ov.updated).forEach(id => {
+      const base = baseTrackedLinks.find(t => t.id === id);
+      if (!base) return; // local-only listing: nothing to send yet
+      const patch = ov.updated[id] || {};
+      const set = {};
+      SYNC_FIELDS.forEach(f => { if (f in patch) set[f] = patch[f]; });
+      if (Object.keys(set).length) jobs.push({ id, base, set });
+    });
+    return jobs;
+  }
+
+  function hasPending(id) { return pendingJobs().some(j => j.id === id); }
+
+  function updatePendingBanner() {
+    const el = document.getElementById('pendingBanner');
+    if (!el) return;
+    const n = pendingJobs().length;
+    if (!n) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    el.textContent = flushing
+      ? 'Saving to sheet...'
+      : (n + ' change' + (n === 1 ? '' : 's') + ' not saved to sheet' + (lastSendError ? ' (' + lastSendError + ')' : '') + '. Tap to retry.');
+  }
+
+  async function flushPending() {
+    if (flushing) return;
+    const jobs = pendingJobs();
+    if (!jobs.length) { updatePendingBanner(); return; }
+    const cfg = getWebhookConfig();
+    if (!cfg.url || !cfg.key) {
+      lastSendError = 'add webhook URL and key in Settings';
+      updatePendingBanner();
+      return;
+    }
+    flushing = true;
+    lastSendError = '';
+    updatePendingBanner();
+    try {
+      const resp = await fetch(cfg.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          key: cfg.key,
+          action: 'updateLinks',
+          updates: jobs.map(j => ({ url: j.base.url, name: j.base.canonical, retailer: j.base.retailer, set: j.set }))
+        })
+      });
+      const data = await resp.json();
+      if (!data || !data.ok || !Array.isArray(data.results)) throw new Error((data && data.error) || 'save failed');
+      const ov = loadLocalOverrides();
+      let missing = 0;
+      jobs.forEach((j, i) => {
+        const r = data.results[i];
+        if (!r || r.status === 'not_found') { missing++; return; }
+        const patch = ov.updated[j.id];
+        Object.keys(j.set).forEach(f => {
+          j.base[f] = j.set[f];
+          if (patch && patch[f] === j.set[f]) delete patch[f];
+        });
+        if (patch && Object.keys(patch).length === 0) delete ov.updated[j.id];
+      });
+      saveLocalOverrides(ov);
+      if (missing) lastSendError = missing + ' not found in sheet';
+    } catch (e) {
+      lastSendError = (e && e.message) || 'network error';
+    } finally {
+      flushing = false;
+      applyOverridesAndRender();
+    }
+  }
+
+  document.getElementById('pendingBanner').addEventListener('click', () => flushPending());
+  window.addEventListener('online', () => flushPending());
+
   // ---------- Local Editing (saved in browser localStorage) ----------
   const cleanText = s => String(s || '').replace(/[<>]/g, '').replace(/"/g, "'").replace(/\s+/g, ' ').trim();
 
   function listingBtns(item) {
     const id = String(item.id).replace(/"/g, '');
     const base = 'px-2.5 py-1 text-[11px] font-medium rounded-md border transition';
+    const pend = hasPending(item.id) ? '<span class="text-[11px] font-medium text-amber-300">not saved to sheet</span>' : '';
     return `<div class="flex flex-wrap items-center gap-1.5 pt-1.5">
       <button type="button" data-act="edit" data-id="${id}" class="${base} border-neutral-600 bg-neutral-800 text-neutral-200 hover:bg-neutral-700">Edit</button>
       <button type="button" data-act="toggle" data-id="${id}" class="${base} border-neutral-600 bg-neutral-800 text-neutral-200 hover:bg-neutral-700">${item.active ? 'Pause' : 'Resume'}</button>
       <button type="button" data-act="delete" data-id="${id}" class="${base} border-red-800/70 bg-red-950/40 text-red-300 hover:bg-red-900/50">Delete</button>
+      ${pend}
     </div>`;
   }
 
@@ -1547,6 +1667,7 @@
     });
     saveLocalOverrides(ov);
     applyOverridesAndRender();
+    flushPending();
   }
 
   const editModal = document.getElementById('editModal');
@@ -1587,7 +1708,10 @@
     };
     const ov = loadLocalOverrides();
     if (editingId) {
-      ov.updated[editingId] = Object.assign({}, ov.updated[editingId], data);
+      const cur = findLink(editingId) || {};
+      const changed = {};
+      Object.keys(data).forEach(k => { if (data[k] !== cur[k]) changed[k] = data[k]; });
+      if (Object.keys(changed).length) ov.updated[editingId] = Object.assign({}, ov.updated[editingId], changed);
     } else {
       const id = deriveId(retailer, url) || ('custom-' + Date.now());
       if (findLink(id)) { editError.textContent = 'That product is already tracked.'; return; }
@@ -1596,6 +1720,7 @@
     saveLocalOverrides(ov);
     applyOverridesAndRender();
     closeEdit();
+    flushPending();
   }
 
   const deleteModal = document.getElementById('deleteModal');
