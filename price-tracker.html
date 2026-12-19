@@ -167,14 +167,23 @@
   </div>
 
   <!-- Delete confirmation modal -->
-  <div id="deleteModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-40">
-    <div class="bg-neutral-900 border border-red-900 rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3 text-neutral-100">
-      <h3 class="text-lg font-bold text-red-300">Delete this listing?</h3>
-      <p id="deleteText" class="text-sm text-neutral-300"></p>
-      <p class="text-xs text-neutral-400">This permanently removes it and cannot be undone. Use Pause instead if you only want to stop tracking it for now.</p>
+  <div id="deleteModal" class="fixed inset-0 bg-black/70 hidden items-start sm:items-center justify-center p-3 z-40 overflow-y-auto">
+    <div class="bg-neutral-900 border border-red-900 rounded-2xl max-w-md w-full p-5 shadow-xl space-y-3 text-neutral-100 my-auto">
+      <h3 class="text-lg font-bold text-red-300">Delete from tracking</h3>
+      <p id="deleteText" class="text-sm text-neutral-200 font-medium"></p>
+      <div id="deleteScopes" class="space-y-2"></div>
+      <div id="deleteListWrap" class="rounded-lg border border-neutral-800 bg-neutral-950 p-2 max-h-40 overflow-y-auto">
+        <p id="deleteCount" class="text-xs font-semibold text-red-300 mb-1"></p>
+        <ul id="deleteList" class="text-xs text-neutral-300 space-y-0.5"></ul>
+      </div>
+      <div id="deleteTypeWrap" class="hidden space-y-1">
+        <label class="text-xs text-neutral-400" for="deleteTypeInput">Type DELETE to confirm removing everything</label>
+        <input id="deleteTypeInput" type="text" autocomplete="off" autocapitalize="characters" class="w-full px-3 py-2 text-base rounded-lg border border-red-900 bg-neutral-950 text-white focus:outline-none focus:ring-2 focus:ring-red-600" />
+      </div>
+      <p class="text-xs text-neutral-400">Price history stays in the sheet. These products disappear from the dashboard, and if you add one back later its old history returns.</p>
       <div class="flex justify-end gap-2 pt-1">
         <button id="deleteCancelBtn" type="button" class="px-4 py-2 text-sm font-medium rounded-lg border border-neutral-700 text-neutral-300 hover:bg-neutral-800">Cancel</button>
-        <button id="deleteConfirmBtn" type="button" class="px-4 py-2 text-sm font-semibold rounded-lg bg-red-700 text-white hover:bg-red-600">Delete</button>
+        <button id="deleteConfirmBtn" type="button" class="px-4 py-2 text-sm font-semibold rounded-lg bg-red-700 text-white hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed">Delete</button>
       </div>
     </div>
   </div>
@@ -1197,6 +1206,7 @@
   })();
 
   let baseTrackedLinks = SEED_TRACKED_LINKS.slice();
+  let hideUntracked = false; // true once the Tracked Links list really came from the sheet
   let baseHistoryRows = SEED_HISTORY_ROWS.slice();
 
   function applyOverridesAndRender() {
@@ -1251,6 +1261,13 @@
         group: groupByKey.get(k) || row.group || ''
       });
     });
+
+    // A product with no Tracked Links row (deleted) is hidden everywhere; its history stays in the sheet.
+    // Only applied once the list really came from the sheet (not the built-in seed list).
+    if (hideUntracked) {
+      const keep = new Set(trackedLinks.map(t => `${t.canonical}::${t.retailer}`));
+      allRows = allRows.filter(r => keep.has(`${r.canonical}::${r.retailer}`));
+    }
 
     refreshGroupList();
     renderAll();
@@ -1421,6 +1438,7 @@
 
     return {
       links: sheetLinks || Array.from(linkMap.values()),
+      linksFromSheet: !!sheetLinks,
       rows: parsedRows
     };
   }
@@ -1435,7 +1453,8 @@
     try {
       if (cfg.url && cfg.key) {
         const wh = await fetchFromWebhook(cfg);
-        if (wh.links.length > 0) baseTrackedLinks = wh.links;
+        if (wh.linksFromSheet) { baseTrackedLinks = wh.links; hideUntracked = true; }
+        else if (wh.links.length > 0) baseTrackedLinks = wh.links;
         if (wh.rows.length > 0) baseHistoryRows = wh.rows;
         applyOverridesAndRender();
         if (showNotice) {
@@ -1499,7 +1518,7 @@
           };
         });
 
-      if (parsedLinks.length > 0) baseTrackedLinks = parsedLinks;
+      if (parsedLinks.length > 0) { baseTrackedLinks = parsedLinks; hideUntracked = true; }
       if (parsedRows.length > 0) baseHistoryRows = parsedRows;
       applyOverridesAndRender();
       if (showNotice) {
@@ -1580,7 +1599,9 @@
   function pendingJobs() {
     const ov = loadLocalOverrides();
     const jobs = [];
+    const delSet = new Set(ov.deleted || []);
     Object.keys(ov.updated).forEach(id => {
+      if (delSet.has(id)) return; // being deleted: no point saving its edits
       const base = baseTrackedLinks.find(t => t.id === id);
       if (!base) return; // not in the sheet yet (an unsaved add): sent with the add
       const patch = ov.updated[id] || {};
@@ -1591,6 +1612,34 @@
     return jobs;
   }
 
+  function pendingDeletes() {
+    const ov = loadLocalOverrides();
+    return (ov.deleted || []).map(id => baseTrackedLinks.find(t => t.id === id)).filter(Boolean);
+  }
+
+  async function sendDeletes(cfg, bases) {
+    const resp = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        key: cfg.key,
+        action: 'deleteLinks',
+        items: bases.map(b => ({ url: b.url, name: b.canonical, retailer: b.retailer }))
+      })
+    });
+    const data = await resp.json();
+    if (!data || !data.ok || !Array.isArray(data.results)) throw new Error((data && data.error) || 'delete failed');
+    if (!data.deleteSync) throw new Error('sheet script is not updated - redeploy Code.gs as a new version');
+    // deleted, or already gone from the sheet: either way it is done
+    const done = new Set(bases.map(b => b.id));
+    const ov = loadLocalOverrides();
+    ov.deleted = (ov.deleted || []).filter(id => !done.has(id));
+    done.forEach(id => { delete ov.updated[id]; });
+    saveLocalOverrides(ov);
+    baseTrackedLinks = baseTrackedLinks.filter(t => !done.has(t.id));
+    return true;
+  }
+
   function hasPending(id) {
     return pendingJobs().some(j => j.id === id) || pendingAdds().some(a => a.id === id);
   }
@@ -1598,7 +1647,7 @@
   function updatePendingBanner() {
     const el = document.getElementById('pendingBanner');
     if (!el) return;
-    const n = pendingJobs().length + pendingAdds().length;
+    const n = pendingJobs().length + pendingAdds().length + pendingDeletes().length;
     if (!n) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     el.textContent = flushing
@@ -1694,7 +1743,7 @@
   async function flushPending() {
     if (flushing) return;
     const adds = pendingAdds();
-    if (!adds.length && !pendingJobs().length) { updatePendingBanner(); return; }
+    if (!adds.length && !pendingJobs().length && !pendingDeletes().length) { updatePendingBanner(); return; }
     const cfg = getWebhookConfig();
     if (!cfg.url || !cfg.key) {
       lastSendError = 'add webhook URL and key in Settings';
@@ -1710,6 +1759,8 @@
       if (adds.length) reload = await sendAdds(cfg, adds);
       const jobs = pendingJobs();
       if (jobs.length && await sendUpdates(cfg, jobs)) reload = true;
+      const dels = pendingDeletes();
+      if (dels.length && await sendDeletes(cfg, dels)) reload = true;
     } catch (e) {
       lastSendError = (e && e.message) || 'network error';
     } finally {
@@ -1905,11 +1956,62 @@
 
   const deleteModal = document.getElementById('deleteModal');
   let deletingId = null;
+  let deleteScope = 'one';
+  let deleteTargets = [];
+  const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+  function deleteScopeSets(item) {
+    const others = trackedLinks.filter(t => t.id !== item.id);
+    return {
+      one: [item],
+      both: [item].concat(others.filter(t => sameName(t.canonical, item.canonical) && t.retailer !== item.retailer)),
+      group: item.group ? trackedLinks.filter(t => sameName(t.group, item.group)) : [item],
+      all: trackedLinks.slice()
+    };
+  }
+
   function openDelete(item) {
     deletingId = item.id;
-    const store = item.retailer === 'Woolworths' ? 'Woolworths' : (item.retailer || 'store');
+    deleteScope = 'one';
+    const store = item.retailer || 'store';
     document.getElementById('deleteText').textContent = item.canonical + ' (' + store + ')';
+    const sets = deleteScopeSets(item);
+    const opts = [['one', 'This listing only (' + store + ')']];
+    if (sets.both.length > 1) opts.push(['both', 'Same product at both stores (' + sets.both.length + ')']);
+    if (item.group && sets.group.length > 1) opts.push(['group', 'Whole group "' + item.group + '" (' + sets.group.length + ')']);
+    opts.push(['all', 'All products (' + sets.all.length + ')']);
+    const box = document.getElementById('deleteScopes');
+    box.innerHTML = opts.map(([v, label], i) => `
+      <label class="flex items-center gap-2 text-sm text-neutral-200 p-2 rounded-lg border border-neutral-800 cursor-pointer">
+        <input type="radio" name="delScope" value="${v}" ${i === 0 ? 'checked' : ''} class="accent-red-600" />
+        <span>${label.replace(/[<>&"]/g, '')}</span>
+      </label>`).join('');
+    box.querySelectorAll('input').forEach(r => r.addEventListener('change', () => { deleteScope = r.value; refreshDeleteModal(); }));
+    document.getElementById('deleteTypeInput').value = '';
+    refreshDeleteModal();
     showModal(deleteModal);
+  }
+
+  function refreshDeleteModal() {
+    const item = findLink(deletingId);
+    if (!item) return;
+    deleteTargets = deleteScopeSets(item)[deleteScope] || [item];
+    const n = deleteTargets.length;
+    document.getElementById('deleteCount').textContent = n + ' listing' + (n === 1 ? '' : 's') + ' will be removed:';
+    const list = document.getElementById('deleteList');
+    const shown = deleteTargets.slice(0, 40);
+    list.innerHTML = shown.map(t => '<li>' + String(t.canonical || '').replace(/[<>&]/g, '') + ' <span class="text-neutral-500">(' + (t.retailer === 'Woolworths' ? 'WW' : 'CW') + ')</span></li>').join('')
+      + (n > shown.length ? '<li class="text-neutral-500">+ ' + (n - shown.length) + ' more</li>' : '');
+    const typed = deleteScope === 'all';
+    document.getElementById('deleteTypeWrap').classList.toggle('hidden', !typed);
+    updateDeleteConfirm();
+  }
+
+  function updateDeleteConfirm() {
+    const btn = document.getElementById('deleteConfirmBtn');
+    const ok = deleteTargets.length > 0 && (deleteScope !== 'all' || document.getElementById('deleteTypeInput').value.trim() === 'DELETE');
+    btn.disabled = !ok;
+    btn.textContent = deleteTargets.length > 1 ? 'Delete ' + deleteTargets.length : 'Delete';
   }
   const closeDelete = () => hideModal(deleteModal);
 
@@ -1978,15 +2080,22 @@
   document.getElementById('editCancelBtn').addEventListener('click', closeEdit);
   document.getElementById('editSaveBtn').addEventListener('click', saveEdit);
   document.getElementById('deleteCancelBtn').addEventListener('click', closeDelete);
+  document.getElementById('deleteTypeInput').addEventListener('input', updateDeleteConfirm);
   document.getElementById('deleteConfirmBtn').addEventListener('click', () => {
-    const id = deletingId;
+    if (!deletingId || document.getElementById('deleteConfirmBtn').disabled) return;
+    const targets = deleteTargets.slice();
     closeDelete();
-    if (!id) return;
     if (selectedCanonical) selectedCanonical = null;
     const ov = loadLocalOverrides();
-    if (!ov.deleted.includes(id)) ov.deleted.push(id);
+    targets.forEach(t => {
+      const unsavedIdx = ov.added.findIndex(a => a.id === t.id);
+      const inSheet = baseTrackedLinks.some(b => b.id === t.id);
+      if (unsavedIdx >= 0 && !inSheet) { ov.added.splice(unsavedIdx, 1); delete ov.updated[t.id]; return; } // never reached the sheet
+      if (!ov.deleted.includes(t.id)) ov.deleted.push(t.id);
+    });
     saveLocalOverrides(ov);
     applyOverridesAndRender();
+    flushPending();
   });
 
   // Hide sticky header while scrolling down and bring it back when scrolling up
@@ -2003,7 +2112,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 2.2';
+  const APP_VERSION = 'v2 stage 3';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
