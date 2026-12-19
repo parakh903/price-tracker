@@ -115,8 +115,8 @@
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Image URL (optional)</span>
         <input id="fImage" type="url" placeholder="https://..." class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Group (optional, e.g. other sizes of the same product)</span>
-        <input id="fGroup" type="text" list="groupList" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
-      <datalist id="groupList"></datalist>
+        <select id="fGroupSel" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500"></select></label>
+      <input id="fGroupNew" type="text" placeholder="New group name" autocomplete="off" class="hidden w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" />
       <div class="flex items-center gap-5 pt-1">
         <label class="inline-flex items-center gap-2 text-sm"><input id="fFav" type="checkbox" class="w-4 h-4" /> Favourite</label>
       </div>
@@ -1573,10 +1573,52 @@
 
   document.getElementById('refreshSheetBtn').addEventListener('click', () => syncFromGoogleSheet(true));
 
-  function refreshGroupList() {
-    const names = Array.from(new Set(trackedLinks.map(t => t.group).filter(Boolean))).sort((a, b) => a.localeCompare(b));
-    document.getElementById('groupList').innerHTML = names.map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
+  function refreshGroupList() { /* the Group dropdown is built when the form opens (see buildGroupSelect) */ }
+
+  // Existing group names, one spelling per name (capitals ignored), A to Z
+  function existingGroupNames() {
+    const seen = new Map();
+    trackedLinks.forEach(t => {
+      const g = String(t.group || '').trim();
+      if (g && !seen.has(g.toLowerCase())) seen.set(g.toLowerCase(), g);
+    });
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
   }
+
+  // Order: current group (selected), + New group, No group, other groups. With no group: No group (selected), + New group, groups.
+  function buildGroupSelect(current) {
+    const sel = document.getElementById('fGroupSel');
+    const names = existingGroupNames();
+    const cur = names.find(n => n.toLowerCase() === String(current || '').trim().toLowerCase()) || '';
+    const opts = [];
+    if (cur) opts.push([cur, cur], ['__new__', '+ New group…'], ['', 'No group']);
+    else opts.push(['', 'No group'], ['__new__', '+ New group…']);
+    names.filter(n => n !== cur).forEach(n => opts.push([n, n]));
+    sel.innerHTML = '';
+    opts.forEach(([v, label]) => {
+      const o = document.createElement('option');
+      o.value = v; o.textContent = label;
+      sel.appendChild(o);
+    });
+    sel.value = cur;
+    const inp = document.getElementById('fGroupNew');
+    inp.value = ''; inp.classList.add('hidden');
+  }
+
+  function chosenGroup() {
+    const sel = document.getElementById('fGroupSel');
+    if (sel.value !== '__new__') return { group: sel.value, ok: true };
+    const typed = cleanText(document.getElementById('fGroupNew').value);
+    if (!typed) return { group: '', ok: false };
+    const match = existingGroupNames().find(n => n.toLowerCase() === typed.toLowerCase());
+    return { group: match || typed, ok: true };
+  }
+  document.getElementById('fGroupSel').addEventListener('change', e => {
+    const inp = document.getElementById('fGroupNew');
+    const isNew = e.target.value === '__new__';
+    inp.classList.toggle('hidden', !isNew);
+    if (isNew) inp.focus();
+  });
 
   // ---------- Saving favourites and groups to the sheet ----------
   const SYNC_FIELDS = ['favorite', 'group', 'canonical', 'url', 'imageUrl'];
@@ -1895,7 +1937,7 @@
     document.getElementById('fRetailer').disabled = !!item; document.getElementById('fRetailer').style.opacity = item ? '0.5' : ''; // store is fixed once a product exists (history is kept per store)
     fUrlEl.value = item ? item.url : '';
     document.getElementById('fImage').value = item ? item.imageUrl : '';
-    document.getElementById('fGroup').value = item ? item.group : '';
+    buildGroupSelect(item ? item.group : '');
     document.getElementById('fFav').checked = item ? item.favorite : false;
     editError.textContent = '';
     showModal(editModal);
@@ -1922,7 +1964,9 @@
       if (!det) { editError.textContent = 'Only Chemist Warehouse and Woolworths links (https://...) are accepted.'; return; }
       if (det !== retailer) { editError.textContent = 'That link is for ' + det + ', but this product is tracked at ' + retailer + '.'; return; }
     }
-    const group = cleanText(document.getElementById('fGroup').value);
+    const gc = chosenGroup();
+    if (!gc.ok) { editError.textContent = 'Type the new group name, or pick another option.'; return; }
+    const group = gc.group;
     if (!canonical) { editError.textContent = 'Please enter a name.'; return; }
     if (url && !/^https:\/\//i.test(url)) { editError.textContent = 'Product URL must start with https://'; return; }
     if (imageUrl && !/^https:\/\//i.test(imageUrl)) { editError.textContent = 'Image URL must start with https://'; return; }
@@ -2112,7 +2156,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 3';
+  const APP_VERSION = 'v2 stage 3.1';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
