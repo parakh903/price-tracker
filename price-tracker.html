@@ -118,7 +118,6 @@
       <datalist id="groupList"></datalist>
       <div class="flex items-center gap-5 pt-1">
         <label class="inline-flex items-center gap-2 text-sm"><input id="fFav" type="checkbox" class="w-4 h-4" /> Favourite</label>
-        <label class="inline-flex items-center gap-2 text-sm"><input id="fActive" type="checkbox" class="w-4 h-4" checked /> Active</label>
       </div>
       <p id="editError" class="text-xs text-red-300 min-h-[1rem]"></p>
       <div class="flex justify-end gap-2">
@@ -153,7 +152,7 @@
         <button id="settingsCloseBtn" type="button" class="text-neutral-400 hover:text-neutral-200 text-2xl leading-none">&times;</button>
       </div>
       <p class="text-xs text-neutral-400">Stored locally in this browser (localStorage). Your secret key is never written into GitHub.</p>
-      <p class="text-xs text-neutral-500">Dashboard version: <span id="appVersionSettings" class="font-medium text-neutral-300"></span></p>
+      <p class="text-xs text-neutral-500">Dashboard version: <span id="appVersionSettings" class="font-medium text-neutral-300"></span> &middot; Sheet script: <span id="sheetScriptVersion" class="font-medium text-neutral-300"></span></p>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Apps Script Webhook (/exec) URL</span>
         <input id="cfgWebhookUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">ACCESS_KEY</span>
@@ -771,7 +770,7 @@
           const safeImg = normalizeImageUrl(item.imageUrl);
           const safeUrl = safeHttpUrl(item.url);
           const thumb = safeImg
-            ? `<img src="${escapeAttr(safeImg)}" alt="${escapeAttr(item.canonical)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Crect width='80' height='80' rx='10' fill='%23171717'/%3E%3Ctext x='40' y='46' text-anchor='middle' fill='%23a3a3a3' font-family='sans-serif' font-size='13' font-weight='600'%3ENo Img%3C/text%3E%3C/svg%3E';" class="w-14 h-14 rounded-lg object-contain bg-white p-1 border border-neutral-700 shrink-0" />`
+            ? `<img src="${escapeAttr(safeImg)}" alt="${escapeAttr(item.canonical)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2780%27 height=%2780%27 viewBox=%270 0 80 80%27%3E%3Crect width=%2780%27 height=%2780%27 rx=%2710%27 fill=%27%23171717%27/%3E%3Ctext x=%2740%27 y=%2746%27 text-anchor=%27middle%27 fill=%27%23a3a3a3%27 font-family=%27sans-serif%27 font-size=%2713%27 font-weight=%27600%27%3ENo Img%3C/text%3E%3C/svg%3E';" class="w-14 h-14 rounded-lg object-contain bg-white p-1 border border-neutral-700 shrink-0" />`
             : `<div class="w-14 h-14 rounded-lg bg-neutral-800 border border-neutral-700 shrink-0"></div>`;
           card.innerHTML = `
             ${thumb}
@@ -856,7 +855,7 @@
         const initials = p.canonical.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
         const safeImg = normalizeImageUrl(p.imageUrl);
         const thumbHtml = safeImg
-          ? `<img src="${escapeAttr(safeImg)}" alt="${escapeAttr(p.canonical)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='112' height='112' viewBox='0 0 112 112'%3E%3Crect width='112' height='112' rx='12' fill='%23171717'/%3E%3Ctext x='56' y='62' text-anchor='middle' fill='%23a3a3a3' font-family='sans-serif' font-size='15' font-weight='600'%3ENo Img%3C/text%3E%3C/svg%3E';" class="w-20 h-20 sm:w-28 sm:h-28 rounded-xl object-contain bg-white p-1 border border-neutral-700" />`
+          ? `<img src="${escapeAttr(safeImg)}" alt="${escapeAttr(p.canonical)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27112%27 height=%27112%27 viewBox=%270 0 112 112%27%3E%3Crect width=%27112%27 height=%27112%27 rx=%2712%27 fill=%27%23171717%27/%3E%3Ctext x=%2756%27 y=%2762%27 text-anchor=%27middle%27 fill=%27%23a3a3a3%27 font-family=%27sans-serif%27 font-size=%2715%27 font-weight=%27600%27%3ENo Img%3C/text%3E%3C/svg%3E';" class="w-20 h-20 sm:w-28 sm:h-28 rounded-xl object-contain bg-white p-1 border border-neutral-700" />`
           : `<div class="w-20 h-20 sm:w-28 sm:h-28 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 text-lg font-bold flex items-center justify-center">${escapeHtml(initials)}</div>`;
         const bestStoreObj = p.storeLatest.find(x => x.store === p.bestNowStore) || {};
         const bestPackTag = bestStoreObj.packSize ? ` &middot; ${bestStoreObj.packSize}` : '';
@@ -1214,7 +1213,7 @@
     });
 
     (ov.added || []).forEach(item => {
-      if (!item || !item.id || deletedSet.has(item.id) || seenIds.has(item.id)) return;
+      if (!item || !item.id || deletedSet.has(item.id) || seenIds.has(item.id) || inBase(item)) return;
       const patch = ov.updated[item.id] || {};
       merged.push(Object.assign({}, item, patch));
       seenIds.add(item.id);
@@ -1314,11 +1313,14 @@
     }
   }
 
+  let sheetScriptVersion = 'not checked yet';
+
   async function fetchFromWebhook(cfg) {
     const sep = cfg.url.includes('?') ? '&' : '?';
     const resp = await fetch(cfg.url + sep + 'key=' + encodeURIComponent(cfg.key), { cache: 'no-store' });
     if (!resp.ok) throw new Error('Webhook HTTP ' + resp.status);
     const json = await resp.json();
+    sheetScriptVersion = (json && json.version) || 'old - redeploy Code.gs';
     if (!json || !json.ok || !Array.isArray(json.items)) {
       throw new Error((json && json.error) || 'Invalid webhook response');
     }
@@ -1512,6 +1514,7 @@
     document.getElementById('cfgWebhookUrl').value = cfg.url;
     document.getElementById('cfgAccessKey').value = cfg.key;
     settingsError.textContent = '';
+    document.getElementById('sheetScriptVersion').textContent = sheetScriptVersion;
     showModal(settingsModal);
   }
   const closeSettings = () => hideModal(settingsModal);
@@ -1545,12 +1548,25 @@
   let flushing = false;
   let lastSendError = '';
 
+  // A product the user added on the dashboard that the sheet does not have yet
+  function inBase(item) {
+    const u = String(item.url || '').trim();
+    const n = String(item.canonical || '').trim().toLowerCase();
+    return baseTrackedLinks.some(t => t.id === item.id ||
+      (u && t.url === u) ||
+      (n && t.retailer === item.retailer && String(t.canonical || '').trim().toLowerCase() === n));
+  }
+
+  function pendingAdds() {
+    return (loadLocalOverrides().added || []).filter(it => it && it.id && !inBase(it));
+  }
+
   function pendingJobs() {
     const ov = loadLocalOverrides();
     const jobs = [];
     Object.keys(ov.updated).forEach(id => {
       const base = baseTrackedLinks.find(t => t.id === id);
-      if (!base) return; // local-only listing: nothing to send yet
+      if (!base) return; // not in the sheet yet (an unsaved add): sent with the add
       const patch = ov.updated[id] || {};
       const set = {};
       SYNC_FIELDS.forEach(f => { if (f in patch) set[f] = patch[f]; });
@@ -1559,12 +1575,14 @@
     return jobs;
   }
 
-  function hasPending(id) { return pendingJobs().some(j => j.id === id); }
+  function hasPending(id) {
+    return pendingJobs().some(j => j.id === id) || pendingAdds().some(a => a.id === id);
+  }
 
   function updatePendingBanner() {
     const el = document.getElementById('pendingBanner');
     if (!el) return;
-    const n = pendingJobs().length;
+    const n = pendingJobs().length + pendingAdds().length;
     if (!n) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     el.textContent = flushing
@@ -1572,10 +1590,83 @@
       : (n + ' change' + (n === 1 ? '' : 's') + ' not saved to sheet' + (lastSendError ? ' (' + lastSendError + ')' : '') + '. Tap to retry.');
   }
 
+  let lastAddSummary = '';
+
+  // Sends new products to the sheet. Returns true if the sheet already had some (so a reload is useful).
+  async function sendAdds(cfg, adds) {
+    const ov0 = loadLocalOverrides();
+    const merged = adds.map(it => Object.assign({}, it, ov0.updated[it.id] || {}));
+    const resp = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        key: cfg.key,
+        action: 'addLinks',
+        items: merged.map(m => ({ name: m.canonical, retailer: m.retailer, url: m.url, imageUrl: m.imageUrl, group: m.group, favorite: !!m.favorite }))
+      })
+    });
+    const data = await resp.json();
+    if (!data || !data.ok) throw new Error((data && data.error) || 'save failed');
+    if (!Array.isArray(data.results) || data.results.length !== adds.length) {
+      throw new Error('sheet script is not updated - redeploy Code.gs as a new version');
+    }
+    const ov = loadLocalOverrides();
+    let added = 0, existing = 0, bad = 0;
+    adds.forEach((it, i) => {
+      const st = (data.results[i] || {}).status;
+      if (st === 'added') {
+        added++;
+        baseTrackedLinks.push(Object.assign({}, merged[i], { active: true }));
+      } else if (st === 'exists') {
+        existing++;
+      } else {
+        bad++;
+      }
+      ov.added = (ov.added || []).filter(x => x.id !== it.id);
+      delete ov.updated[it.id];
+    });
+    saveLocalOverrides(ov);
+    const parts = [];
+    if (added) parts.push('Saved ' + added + ' new product' + (added === 1 ? '' : 's') + ' to the sheet. They show "No Price Yet" until the next sync.');
+    if (existing) parts.push(existing + ' already in the sheet (not added again).');
+    if (bad) parts.push(bad + ' could not be saved (invalid name, store or link).');
+    lastAddSummary = parts.join(' ');
+    showStatus(lastAddSummary, bad > 0);
+    return existing > 0;
+  }
+
+  async function sendUpdates(cfg, jobs) {
+    const resp = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        key: cfg.key,
+        action: 'updateLinks',
+        updates: jobs.map(j => ({ url: j.base.url, name: j.base.canonical, retailer: j.base.retailer, set: j.set }))
+      })
+    });
+    const data = await resp.json();
+    if (!data || !data.ok || !Array.isArray(data.results)) throw new Error((data && data.error) || 'save failed');
+    const ov = loadLocalOverrides();
+    let missing = 0;
+    jobs.forEach((j, i) => {
+      const r = data.results[i];
+      if (!r || r.status === 'not_found') { missing++; return; }
+      const patch = ov.updated[j.id];
+      Object.keys(j.set).forEach(f => {
+        j.base[f] = j.set[f];
+        if (patch && patch[f] === j.set[f]) delete patch[f];
+      });
+      if (patch && Object.keys(patch).length === 0) delete ov.updated[j.id];
+    });
+    saveLocalOverrides(ov);
+    if (missing) lastSendError = missing + ' not found in sheet';
+  }
+
   async function flushPending() {
     if (flushing) return;
-    const jobs = pendingJobs();
-    if (!jobs.length) { updatePendingBanner(); return; }
+    const adds = pendingAdds();
+    if (!adds.length && !pendingJobs().length) { updatePendingBanner(); return; }
     const cfg = getWebhookConfig();
     if (!cfg.url || !cfg.key) {
       lastSendError = 'add webhook URL and key in Settings';
@@ -1584,39 +1675,20 @@
     }
     flushing = true;
     lastSendError = '';
+    lastAddSummary = '';
     updatePendingBanner();
+    let reload = false;
     try {
-      const resp = await fetch(cfg.url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          key: cfg.key,
-          action: 'updateLinks',
-          updates: jobs.map(j => ({ url: j.base.url, name: j.base.canonical, retailer: j.base.retailer, set: j.set }))
-        })
-      });
-      const data = await resp.json();
-      if (!data || !data.ok || !Array.isArray(data.results)) throw new Error((data && data.error) || 'save failed');
-      const ov = loadLocalOverrides();
-      let missing = 0;
-      jobs.forEach((j, i) => {
-        const r = data.results[i];
-        if (!r || r.status === 'not_found') { missing++; return; }
-        const patch = ov.updated[j.id];
-        Object.keys(j.set).forEach(f => {
-          j.base[f] = j.set[f];
-          if (patch && patch[f] === j.set[f]) delete patch[f];
-        });
-        if (patch && Object.keys(patch).length === 0) delete ov.updated[j.id];
-      });
-      saveLocalOverrides(ov);
-      if (missing) lastSendError = missing + ' not found in sheet';
+      if (adds.length) reload = await sendAdds(cfg, adds);
+      const jobs = pendingJobs();
+      if (jobs.length) await sendUpdates(cfg, jobs);
     } catch (e) {
       lastSendError = (e && e.message) || 'network error';
     } finally {
       flushing = false;
       applyOverridesAndRender();
     }
+    if (reload) syncFromGoogleSheet(false);
   }
 
   document.getElementById('pendingBanner').addEventListener('click', () => flushPending());
@@ -1631,7 +1703,6 @@
     const pend = hasPending(item.id) ? '<span class="text-[11px] font-medium text-amber-300">not saved to sheet</span>' : '';
     return `<div class="flex flex-wrap items-center gap-1.5 pt-1.5">
       <button type="button" data-act="edit" data-id="${id}" class="${base} border-neutral-600 bg-neutral-800 text-neutral-200 hover:bg-neutral-700">Edit</button>
-      <button type="button" data-act="toggle" data-id="${id}" class="${base} border-neutral-600 bg-neutral-800 text-neutral-200 hover:bg-neutral-700">${item.active ? 'Pause' : 'Resume'}</button>
       <button type="button" data-act="delete" data-id="${id}" class="${base} border-red-800/70 bg-red-950/40 text-red-300 hover:bg-red-900/50">Delete</button>
       ${pend}
     </div>`;
@@ -1648,17 +1719,19 @@
 
   function findLink(id) { return trackedLinks.find(t => t.id === id); }
 
+  function isAlreadyTracked(c) {
+    const u = String(c.url || '').trim();
+    const n = String(c.canonical || '').trim().toLowerCase();
+    return trackedLinks.some(t => t.id === c.id ||
+      (u && t.url === u) ||
+      (n && t.retailer === c.retailer && String(t.canonical || '').trim().toLowerCase() === n));
+  }
+
   function handleListingAction(act, id) {
     const item = findLink(id);
     if (!item) return;
     if (act === 'edit') openEdit(item);
     else if (act === 'delete') openDelete(item);
-    else if (act === 'toggle') {
-      const ov = loadLocalOverrides();
-      ov.updated[id] = Object.assign({}, ov.updated[id], { active: !item.active });
-      saveLocalOverrides(ov);
-      applyOverridesAndRender();
-    }
   }
 
   function toggleFavForProduct(p) {
@@ -1690,7 +1763,6 @@
     document.getElementById('fImage').value = item ? item.imageUrl : '';
     document.getElementById('fGroup').value = item ? item.group : '';
     document.getElementById('fFav').checked = item ? item.favorite : false;
-    document.getElementById('fActive').checked = item ? item.active : true;
     editError.textContent = '';
     showModal(editModal);
   }
@@ -1707,8 +1779,7 @@
     if (imageUrl && !/^https:\/\//i.test(imageUrl)) { editError.textContent = 'Image URL must start with https://'; return; }
     const data = {
       canonical, retailer, url, imageUrl, group,
-      favorite: document.getElementById('fFav').checked,
-      active: document.getElementById('fActive').checked
+      favorite: document.getElementById('fFav').checked
     };
     const ov = loadLocalOverrides();
     if (editingId) {
@@ -1718,8 +1789,8 @@
       if (Object.keys(changed).length) ov.updated[editingId] = Object.assign({}, ov.updated[editingId], changed);
     } else {
       const id = deriveId(retailer, url) || ('custom-' + Date.now());
-      if (findLink(id)) { editError.textContent = 'That product is already tracked.'; return; }
-      ov.added.push(Object.assign({ id }, data));
+      if (isAlreadyTracked({ id, canonical, retailer, url })) { editError.textContent = 'That product is already tracked.'; return; }
+      ov.added.push(Object.assign({ id, active: true }, data));
     }
     saveLocalOverrides(ov);
     applyOverridesAndRender();
@@ -1751,6 +1822,7 @@
     if (arr.length === 0 || arr.length > 100) { importMsg.textContent = 'Import between 1 and 100 products at a time.'; return; }
     const seenIds = new Set(trackedLinks.map(t => t.id));
     const seenUrls = new Set(trackedLinks.map(t => t.url).filter(Boolean));
+    const seenNames = new Set(trackedLinks.map(t => String(t.canonical || '').trim().toLowerCase() + '|' + t.retailer));
     const toAdd = [], skipped = [], bad = [];
     arr.forEach((x, i) => {
       x = x || {};
@@ -1763,8 +1835,10 @@
           (url && !/^https:\/\//i.test(url)) || (imageUrl && !/^https:\/\//i.test(imageUrl))) { bad.push(label); return; }
       const id = deriveId(retailer, url) || ('custom-' + Date.now() + '-' + i);
       const short = label + ' (' + (retailer === 'Woolworths' ? 'WW' : 'CW') + ')';
-      if ((id && seenIds.has(id)) || (url && seenUrls.has(url))) { skipped.push(short); return; }
+      const nameKey = canonical.toLowerCase() + '|' + retailer;
+      if ((id && seenIds.has(id)) || (url && seenUrls.has(url)) || seenNames.has(nameKey)) { skipped.push(short); return; }
       seenIds.add(id);
+      seenNames.add(nameKey);
       if (url) seenUrls.add(url);
       toAdd.push({ id, canonical, retailer, url, imageUrl, group: cleanText(x.group), favorite: !!(x.favorite || x.favourite), active: x.active !== false });
     });
@@ -1774,12 +1848,18 @@
       saveLocalOverrides(ov);
       applyOverridesAndRender();
     }
-    let msg = 'Added ' + toAdd.length + ' listing' + (toAdd.length === 1 ? '' : 's') + '.';
+    let msg = (toAdd.length ? 'Saving ' : 'Added ') + toAdd.length + ' listing' + (toAdd.length === 1 ? '' : 's') + (toAdd.length ? ' to the sheet...' : '.');
     if (skipped.length) msg += '\nSkipped (already tracked): ' + skipped.join(', ');
     if (bad.length) msg += '\nSkipped (invalid): ' + bad.join(', ');
     importMsg.className = 'text-xs min-h-[1rem] whitespace-pre-line ' + (toAdd.length ? 'text-teal-300' : 'text-amber-300');
     importMsg.textContent = msg;
-    if (toAdd.length) importText.value = '';
+    if (toAdd.length) {
+      importText.value = '';
+      flushPending().then(() => {
+        if (lastAddSummary) importMsg.textContent += '\n' + lastAddSummary;
+        else if (pendingAdds().length) importMsg.textContent += '\nNot saved to sheet yet - it will retry (see the amber banner).';
+      });
+    }
   }
 
   document.getElementById('importBtn').addEventListener('click', () => { importMsg.textContent = ''; showModal(importModal); });
@@ -1818,7 +1898,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 1';
+  const APP_VERSION = 'v2 stage 2';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
