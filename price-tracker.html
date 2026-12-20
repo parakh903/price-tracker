@@ -65,8 +65,8 @@
           <button id="favFilterBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50 transition">
             ★ <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">0</span>
           </button>
-          <button id="drops6dBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 transition">
-            6d <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">0</span>
+          <button id="drops7dBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 transition">
+            7d <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">0</span>
           </button>
           <button id="watchlistBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 transition">
             Watchlist
@@ -308,7 +308,7 @@
   let sortMode = 'discount';
   let chartInstance = null;
   let favOnly = false;
-  let drops6dOnly = false;
+  let drops7dOnly = false;
   let watchlistMode = false;
   let trackedLinks = [];
   const expandedGroups = new Set();
@@ -360,47 +360,40 @@
   }
 
   /**
-   * Computes whether a product experienced a price drop within the last 6 days
-   * relative to the latest logged snapshot date.
+   * Price drop in the last 7 days (today plus the previous 6 days). Drops only: a drop is a price change
+   * dated inside the window whose new price is lower than the previous different price
+   * (that previous price may be older than the window). Increases and unchanged prices never count.
    */
-  function compute6dDrop(p, targetStore, anchorMs) {
-    if (!Number.isFinite(anchorMs)) return null;
-    const sixDaysMs = 6 * 24 * 60 * 60 * 1000;
-    const cutoffMs = anchorMs - sixDaysMs;
+  function compute7dDrop(p, targetStore) {
+    const cutoffMs = todayMs() - 6 * 24 * 60 * 60 * 1000;
     let bestDrop = null;
 
     p.retailers.forEach((arr, store) => {
       if (targetStore && store !== targetStore) return;
-      const validPoints = arr
+      const pts = arr
         .filter(r => isValidPrice(r.price) && Number.isFinite(parseDateMs(r.date)))
         .sort((a, b) => parseDateMs(a.date) - parseDateMs(b.date));
-
-      if (validPoints.length < 2) return;
-      const latestPt = validPoints[validPoints.length - 1];
-      const latestMs = parseDateMs(latestPt.date);
-      if (latestMs < cutoffMs) return;
-
-      for (let i = validPoints.length - 2; i >= 0; i--) {
-        const prevPt = validPoints[i];
-        const prevMs = parseDateMs(prevPt.date);
-        if (prevMs < cutoffMs) break;
-        if (latestPt.price < prevPt.price - 0.005) {
-          const delta = latestPt.price - prevPt.price;
-          const pct = (delta / prevPt.price) * 100;
-          const candidate = {
-            store,
-            prevPrice: prevPt.price,
-            currPrice: latestPt.price,
-            delta,
-            pct,
-            dateChanged: latestPt.date
-          };
-          if (!bestDrop || Math.abs(candidate.delta) > Math.abs(bestDrop.delta)) {
-            bestDrop = candidate;
-          }
-          break;
-        }
+      if (pts.length < 2) return;
+      const latestPt = pts[pts.length - 1];
+      let k = -1;
+      for (let i = pts.length - 2; i >= 0; i--) {
+        if (Math.abs(pts[i].price - latestPt.price) > 0.005) { k = i; break; }
       }
+      if (k < 0) return;
+      const prevPt = pts[k];
+      const changePt = pts[k + 1]; // first day at the current price
+      if (parseDateMs(changePt.date) < cutoffMs) return;
+      if (!(latestPt.price < prevPt.price - 0.005)) return;
+      const delta = latestPt.price - prevPt.price;
+      const candidate = {
+        store,
+        prevPrice: prevPt.price,
+        currPrice: latestPt.price,
+        delta,
+        pct: (delta / prevPt.price) * 100,
+        dateChanged: changePt.date
+      };
+      if (!bestDrop || Math.abs(candidate.delta) > Math.abs(bestDrop.delta)) bestDrop = candidate;
     });
 
     return bestDrop;
@@ -568,7 +561,7 @@
         predNextLabel = `$${low6m.toFixed(2)} (~${fmt})`;
       }
 
-      const drop6d = compute6dDrop(p, targetStore, maxRowMs);
+      const drop7d = compute7dDrop(p, targetStore);
 
       list.push({
         canonical: p.canonical,
@@ -596,7 +589,7 @@
         isBuy,
         isAtLowest,
         anyWatchlistUnlogged,
-        drop6d
+        drop7d
       });
     });
 
@@ -822,11 +815,11 @@
         ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-amber-500 text-black shadow-sm transition'
         : 'px-2 py-1 text-xs font-medium rounded-lg border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50 transition';
 
-      const drops6dCount = searchAll.filter(p => !!p.drop6d).length;
-      const dropsBtn = document.getElementById('drops6dBtn');
+      const drops7dCount = searchAll.filter(p => !!p.drop7d).length;
+      const dropsBtn = document.getElementById('drops7dBtn');
       if (dropsBtn) {
-        dropsBtn.innerHTML = `6d <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${drops6dCount}</span>`;
-        dropsBtn.className = drops6dOnly
+        dropsBtn.innerHTML = `7d <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${drops7dCount}</span>`;
+        dropsBtn.className = drops7dOnly
           ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-cyan-400 text-black shadow-sm transition'
           : 'px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 transition';
       }
@@ -836,7 +829,7 @@
       const filtered = scopedProducts.filter(p => {
         if (q && !p.canonical.toLowerCase().includes(q)) return false;
         if (favOnly && !isFav(p)) return false;
-        if (drops6dOnly && !p.drop6d) return false;
+        if (drops7dOnly && !p.drop7d) return false;
         if (storeFilter === 'WW') return p.retailers.has('Woolworths');
         if (storeFilter === 'CW') return p.retailers.has('Chemist Warehouse');
         if (storeFilter === 'BOTH') return p.storeType === 'BOTH';
@@ -909,7 +902,7 @@
       }
 
       if (filtered.length === 0) {
-        grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-neutral-400">${drops6dOnly ? 'No price drops in the last 6 days.' : 'No products match your filter.'}</div>`;
+        grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-neutral-400">${drops7dOnly ? 'No price drops in the last 7 days.' : 'No products match your filter.'}</div>`;
         return;
       }
 
@@ -953,7 +946,7 @@
         const seen = groupSeen.get(p.group) || 0;
         groupSeen.set(p.group, seen + 1);
         const totalInGroup = groupCounts.get(p.group) || 1;
-        const isExpanded = selectMode || !!q || drops6dOnly || expandedGroups.has(grpKey(p.group));
+        const isExpanded = selectMode || !!q || drops7dOnly || expandedGroups.has(grpKey(p.group));
         if (seen === 0) {
           visibleItems.push({ p, isGroupTop: totalInGroup > 1, extraCount: totalInGroup - 1, isExpanded, isGroupChild: false, isGroupFirst: true, totalInGroup });
         } else if (isExpanded) {
@@ -1033,14 +1026,14 @@
           ? `<div class="text-[10px] font-semibold text-cyan-300 mt-0.5" title="Cheaper lowest unit price in ${p.groupLowUnitCanonical}">Group low: ${p.groupLowUnitLabel}</div>`
           : '';
 
-        const drop6dHtml = p.drop6d
+        const drop7dHtml = p.drop7d
           ? (() => {
-              const absDelta = Math.abs(p.drop6d.delta).toFixed(2);
-              const absPct = Math.abs(p.drop6d.pct).toFixed(1);
+              const absDelta = Math.abs(p.drop7d.delta).toFixed(2);
+              const absPct = Math.abs(p.drop7d.pct).toFixed(1);
               const badgeCls = 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
               return `<div class="text-[10px] px-2 py-1 rounded border ${badgeCls} flex items-center justify-between gap-1">
-                <span>6d Drop: <strong>-$${absDelta}</strong> (-${absPct}%)</span>
-                <span class="opacity-80">$${p.drop6d.prevPrice.toFixed(2)} &rarr; $${p.drop6d.currPrice.toFixed(2)}</span>
+                <span>7d Drop: <strong>-$${absDelta}</strong> (-${absPct}%)</span>
+                <span class="opacity-80">$${p.drop7d.prevPrice.toFixed(2)} &rarr; $${p.drop7d.currPrice.toFixed(2)}</span>
               </div>`;
             })()
           : '';
@@ -1083,7 +1076,7 @@
                   ${groupLowUnitHtml}
                 </div>
               </div>
-              ${drop6dHtml}
+              ${drop7dHtml}
               <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-neutral-800">
                 <div>${discPill}</div>
                 <div class="text-right">
@@ -1271,7 +1264,7 @@
 
   document.getElementById('watchlistBtn').addEventListener('click', () => {
     watchlistMode = !watchlistMode;
-    if (watchlistMode) { drops6dOnly = false; selectMode = false; selectScope = null; selectedSet.clear(); updateSelectBar(); }
+    if (watchlistMode) { drops7dOnly = false; selectMode = false; selectScope = null; selectedSet.clear(); updateSelectBar(); }
     renderAll();
   });
 
@@ -1280,9 +1273,9 @@
     renderAll();
   });
 
-  document.getElementById('drops6dBtn').addEventListener('click', () => {
-    drops6dOnly = !drops6dOnly;
-    if (drops6dOnly) watchlistMode = false;
+  document.getElementById('drops7dBtn').addEventListener('click', () => {
+    drops7dOnly = !drops7dOnly;
+    if (drops7dOnly) watchlistMode = false;
     renderAll();
   });
 
@@ -2523,7 +2516,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 4';
+  const APP_VERSION = 'v2 stage 4.1';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
