@@ -74,6 +74,7 @@
           <button id="sortModeBtn" type="button" class="px-2.5 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-teal-300 hover:bg-neutral-800 transition">
             Sort: Discount % &darr;
           </button>
+          <button id="selectBtn" type="button" class="px-2.5 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-teal-300 hover:bg-neutral-800">Select</button>
         </div>
         <div class="text-xs text-neutral-300 flex flex-wrap items-center gap-2.5">
           <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>25%+ Deal</span>
@@ -85,7 +86,7 @@
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 space-y-2">
+  <main id="mainEl" class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 space-y-2">
     <div id="statusBanner" class="hidden rounded-xl px-3 py-2 text-xs font-medium"></div>
     <button id="pendingBanner" type="button" class="hidden sticky top-2 z-30 shadow-lg w-full text-left rounded-xl px-3 py-2 text-xs font-medium bg-amber-950 text-amber-200 border border-amber-800"></button>
     <!-- Product Cards Grid -->
@@ -188,7 +189,53 @@
     </div>
   </div>
 
-<script>
+
+  <!-- v2 stage 4: select bar, set-group modal, rename-group modal -->
+  <div id="selectBar" class="hidden fixed bottom-0 inset-x-0 z-30 border-t border-neutral-700 bg-neutral-950/95 backdrop-blur px-3 pt-2" style="padding-bottom:max(0.5rem, env(safe-area-inset-bottom))">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+      <button id="selCancelBtn" type="button" class="px-3 py-2 text-sm font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800">Cancel</button>
+      <span id="selCount" class="text-sm font-medium text-neutral-200 text-center truncate">0 selected</span>
+      <button id="selSetBtn" type="button" class="px-3 py-2 text-sm font-semibold rounded-lg bg-teal-500 text-black hover:bg-teal-400 disabled:opacity-40">Set group</button>
+    </div>
+  </div>
+
+  <div id="groupModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-40 overflow-y-auto">
+    <div class="bg-neutral-900 border border-neutral-700 rounded-2xl max-w-md w-full p-5 shadow-xl space-y-3 text-neutral-100 my-auto">
+      <h3 id="gmTitle" class="text-lg font-bold text-white">Set group</h3>
+      <p id="gmText" class="text-sm text-neutral-300"></p>
+      <div id="gmList" class="rounded-lg border border-neutral-800 bg-neutral-950 p-2 text-xs text-neutral-300 max-h-32 overflow-y-auto space-y-0.5"></div>
+      <div id="gmStep1" class="space-y-2">
+        <select id="gmSel" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white"></select>
+        <input id="gmNew" type="text" placeholder="New group name" autocomplete="off" class="hidden w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500">
+      </div>
+      <p id="gmError" class="text-xs text-red-300 min-h-[1rem]"></p>
+      <div class="flex justify-end gap-2">
+        <button id="gmCancelBtn" type="button" class="px-3 py-2 text-sm font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800">Cancel</button>
+        <button id="gmBackBtn" type="button" class="hidden px-3 py-2 text-sm font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800">Back</button>
+        <button id="gmOkBtn" type="button" class="px-3 py-2 text-sm font-semibold rounded-lg bg-teal-500 text-black hover:bg-teal-400">Set group</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="renameModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-40 overflow-y-auto">
+    <div class="bg-neutral-900 border border-neutral-700 rounded-2xl max-w-md w-full p-5 shadow-xl space-y-3 text-neutral-100 my-auto">
+      <h3 class="text-lg font-bold text-white">Rename group</h3>
+      <div id="rnStep1" class="space-y-2">
+        <input id="rnInput" type="text" maxlength="120" autocomplete="off" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white">
+        <p id="rnInfo" class="text-xs text-neutral-300"></p>
+        <div id="rnWarn" class="hidden rounded-lg border border-amber-700 bg-amber-950/60 p-2 text-xs text-amber-200"></div>
+      </div>
+      <p id="rnConfirm" class="hidden text-sm text-amber-200"></p>
+      <p id="rnError" class="text-xs text-red-300 min-h-[1rem]"></p>
+      <div class="flex justify-end gap-2">
+        <button id="rnCancelBtn" type="button" class="px-3 py-2 text-sm font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800">Cancel</button>
+        <button id="rnBackBtn" type="button" class="hidden px-3 py-2 text-sm font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800">Back</button>
+        <button id="rnOkBtn" type="button" class="px-3 py-2 text-sm font-semibold rounded-lg bg-teal-500 text-black hover:bg-teal-400">Rename</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
 (function() {
   /**
    * Validates whether a value is a positive finite price number.
@@ -265,6 +312,42 @@
   let watchlistMode = false;
   let trackedLinks = [];
   const expandedGroups = new Set();
+  // ---- v2 stage 4: group helpers (case/space-insensitive), selection state, staleness
+  const STALE_DAYS = 10;
+  const grpClean = x => String(x || '').replace(/\s+/g, ' ').trim();
+  const grpKey = x => grpClean(x).toLowerCase();
+  const sameGroup = (a, b) => { const k = grpKey(a); return !!k && k === grpKey(b); };
+  const nameKey = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  let groupLabels = new Map();
+  function buildGroupLabels(links) {
+    const counts = new Map();
+    links.forEach(t => {
+      const g = grpClean(t.group);
+      if (!g) return;
+      const k = g.toLowerCase();
+      if (!counts.has(k)) counts.set(k, new Map());
+      const m = counts.get(k);
+      m.set(g, (m.get(g) || 0) + 1);
+    });
+    const out = new Map();
+    counts.forEach((m, k) => {
+      let best = '', n = -1;
+      Array.from(m.entries()).sort((a, b) => a[0].localeCompare(b[0])).forEach(([sp, c]) => { if (c > n) { best = sp; n = c; } });
+      out.set(k, best);
+    });
+    return out;
+  }
+  const groupLabel = x => { const c = grpClean(x); return c ? (groupLabels.get(c.toLowerCase()) || c) : ''; };
+  function todayMs() { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); }
+  function isStaleDate(d) { const ms = parseDateMs(d); return Number.isFinite(ms) && ms < todayMs() - STALE_DAYS * 86400000; }
+  function fmtAsOf(d) { const ms = parseDateMs(d); return Number.isFinite(ms) ? new Date(ms).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : String(d || ''); }
+  let selectMode = false;
+  let selectScope = null; // null = all products, or a group key (Select inside one group)
+  const selectedSet = new Set();
+  let currentSelectable = new Set();
+  const IGNORED_KEY = 'rpt_ignored_suggestions_v1';
+  function loadIgnored() { try { return new Set(JSON.parse(localStorage.getItem(IGNORED_KEY) || '[]')); } catch (e) { return new Set(); } }
+  function saveIgnored(set) { try { localStorage.setItem(IGNORED_KEY, JSON.stringify(Array.from(set))); } catch (e) {} }
   function isFav(p) {
     return !!p.sheetFav;
   }
@@ -357,6 +440,8 @@
       let low6m = Infinity, lowStore = '', lowUnitPrice = '', lastLowDate = '', latestDate = '';
       let fallbackStore = '', fallbackRrp = 0, fallbackUnitPrice = '';
       const storeLatest = [];
+      const cands = [];
+      let bestStale = false, bestAsOf = '';
 
       p.retailers.forEach((arr, store) => {
         arr.sort((a, b) => (parseDateMs(a.date) || 0) - (parseDateMs(b.date) || 0) || String(a.date).localeCompare(String(b.date)));
@@ -386,8 +471,15 @@
 
         const resolvedPromo = storePromo || (!latestHasPrice ? (isWatchlistUnlogged ? 'Watchlist / No Price Yet' : 'Out of Stock') : '');
 
+        const tlRef = trackedLinks.find(t => t.canonical === p.canonical && t.retailer === store) || {};
+        const lcDate = String(tlRef.lastChecked || '').slice(0, 10);
+        const freshestDate = (lcDate && lcDate > String(latest.date || '')) ? lcDate : String(latest.date || '');
+        const isStale = !!lcDate && latestHasPrice && isStaleDate(freshestDate);
+
         storeLatest.push({
           store,
+          stale: isStale,
+          asOf: freshestDate,
           price: latestHasPrice ? latest.price : null,
           outOfStock: isOutOfStock,
           watchlistUnlogged: isWatchlistUnlogged || (!latestHasPrice && !isOutOfStock),
@@ -396,7 +488,7 @@
           unitPrice: latest.unitPrice || '',
           lowUnitPrice: storeLowUnit,
           url: storeUrl,
-          listingId: (trackedLinks.find(t => t.canonical === p.canonical && t.retailer === store) || {}).id || '',
+          listingId: tlRef.id || '',
           fullName: storeFullName,
           packSize: extractPackSize(storeFullName) || extractPackSize(p.canonical),
           promo: resolvedPromo
@@ -410,11 +502,8 @@
 
         if (targetStore && store !== targetStore) return;
         if (latest.date > latestDate) latestDate = latest.date;
-        if (latestHasPrice && latest.price < bestNow) {
-          bestNow = latest.price;
-          bestNowStore = store;
-          bestRrp = isValidPrice(latest.rrp) ? latest.rrp : 0;
-          bestUnitPrice = latest.unitPrice || '';
+        if (latestHasPrice) {
+          cands.push({ store, price: latest.price, rrp: isValidPrice(latest.rrp) ? latest.rrp : 0, unit: latest.unitPrice || '', stale: isStale, asOf: freshestDate, lowPrice: storeLow, lowUnit: storeLowUnit || latest.unitPrice || '' });
         }
         arr.forEach(item => {
           if (isValidPrice(item.price) && (item.price < low6m || (item.price === low6m && item.date > lastLowDate))) {
@@ -425,6 +514,19 @@
           }
         });
       });
+
+      // Cheapest-store comparison ignores stale prices (unless every price is stale)
+      const freshC = cands.filter(c => !c.stale);
+      (freshC.length ? freshC : cands).forEach(c => {
+        if (c.price < bestNow) {
+          bestNow = c.price; bestNowStore = c.store; bestRrp = c.rrp; bestUnitPrice = c.unit;
+          bestStale = c.stale; bestAsOf = c.asOf;
+        }
+      });
+      // Group low uses only fresh listings with a price
+      let groupUnit = '';
+      let gLow = Infinity;
+      freshC.forEach(c => { if (Number.isFinite(c.lowPrice) && c.lowPrice < gLow) { gLow = c.lowPrice; groupUnit = c.lowUnit; } });
 
       const hasAnyPrice = Number.isFinite(bestNow);
       const hasAnyLow = Number.isFinite(low6m);
@@ -481,6 +583,9 @@
         bestNowStore,
         bestRrp,
         bestUnitPrice,
+        bestStale,
+        bestAsOf,
+        groupUnit,
         discPct,
         low6m,
         lowStore,
@@ -499,7 +604,7 @@
     list.forEach(item => {
       const gKey = item.group || item.canonical;
       const isLow = item.isAtLowest ? 1 : 0;
-      const uInfo = parseUnitInfo(item.lowUnitPrice || item.bestUnitPrice);
+      const uInfo = item.groupUnit ? parseUnitInfo(item.groupUnit) : null;
       if (!groupStats.has(gKey)) {
         groupStats.set(gKey, {
           maxDisc: item.discPct,
@@ -811,14 +916,36 @@
       let expandedCanvas = null;
       let expandedProd = null;
 
+      const shown = (selectMode && selectScope) ? filtered.filter(p => grpKey(p.group) === selectScope) : filtered;
+
+      if (!selectMode && !q) {
+        const ignoredSet = loadIgnored();
+        computeSuggestions().filter(sg => !ignoredSet.has(sg.sig)).slice(0, 3).forEach(sg => {
+          const el = document.createElement('div');
+          el.className = 'col-span-full rounded-xl border border-purple-700/60 bg-purple-950/30 p-3 space-y-2';
+          const names = sg.members.map(o => {
+            const st = Array.from(new Set(o.links.map(l => l.retailer === 'Woolworths' ? 'WW' : 'CW'))).join('+');
+            return `<li class="truncate">${escapeHtml(o.canonical)} <span class="text-neutral-500">(${st})</span></li>`;
+          }).join('');
+          el.innerHTML = `<div class="text-xs font-semibold text-purple-200">Group these ${sg.members.length} as '${escapeHtml(sg.name)}'?</div><ul class="text-[11px] text-neutral-300 space-y-0.5">${names}</ul><div class="flex justify-end gap-2"><button type="button" class="sg-ignore px-3 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800">Ignore</button><button type="button" class="sg-accept px-3 py-1 text-xs font-semibold rounded-lg bg-teal-500 text-black hover:bg-teal-400">Accept</button></div>`;
+          el.querySelector('.sg-ignore').addEventListener('click', () => { const ig = loadIgnored(); ig.add(sg.sig); saveIgnored(ig); renderAll(); });
+          el.querySelector('.sg-accept').addEventListener('click', () => {
+            const targets = [];
+            sg.ungrouped.forEach(o => o.links.forEach(l => targets.push(l)));
+            applyGroupChange(targets, sg.name);
+          });
+          grid.appendChild(el);
+        });
+      }
+
       const groupCounts = new Map();
       const groupSeen = new Map();
-      filtered.forEach(p => {
+      shown.forEach(p => {
         if (p.group) groupCounts.set(p.group, (groupCounts.get(p.group) || 0) + 1);
       });
 
       const visibleItems = [];
-      filtered.forEach(p => {
+      shown.forEach(p => {
         if (!p.group) {
           visibleItems.push({ p, isGroupTop: false, extraCount: 0, isGroupChild: false });
           return;
@@ -826,17 +953,31 @@
         const seen = groupSeen.get(p.group) || 0;
         groupSeen.set(p.group, seen + 1);
         const totalInGroup = groupCounts.get(p.group) || 1;
-        const isExpanded = !!q || drops6dOnly || expandedGroups.has(p.group);
+        const isExpanded = selectMode || !!q || drops6dOnly || expandedGroups.has(grpKey(p.group));
         if (seen === 0) {
-          visibleItems.push({ p, isGroupTop: totalInGroup > 1, extraCount: totalInGroup - 1, isExpanded, isGroupChild: false });
+          visibleItems.push({ p, isGroupTop: totalInGroup > 1, extraCount: totalInGroup - 1, isExpanded, isGroupChild: false, isGroupFirst: true, totalInGroup });
         } else if (isExpanded) {
-          visibleItems.push({ p, isGroupTop: false, extraCount: 0, isExpanded: true, isGroupChild: true });
+          visibleItems.push({ p, isGroupTop: false, extraCount: 0, isExpanded: true, isGroupChild: true, totalInGroup });
         }
       });
 
-      visibleItems.forEach(({ p, isGroupTop, extraCount, isExpanded, isGroupChild }) => {
+      currentSelectable = new Set(visibleItems.map(v => v.p.canonical));
+      updateSelectBar();
+
+      visibleItems.forEach(({ p, isGroupTop, extraCount, isExpanded, isGroupChild, isGroupFirst, totalInGroup }) => {
         const card = document.createElement('div');
-        const active = p.canonical === selectedCanonical;
+        const active = !selectMode && p.canonical === selectedCanonical;
+        const isSel = selectMode && selectedSet.has(p.canonical);
+        const gBtnCls = 'shrink-0 px-2 py-0.5 rounded bg-purple-950/80 border border-purple-700/70 text-purple-200 hover:bg-purple-900 font-semibold';
+        let groupBtnsHtml = '';
+        if (p.group && !selectMode) {
+          if (isGroupFirst) groupBtnsHtml += `<button type="button" class="group-rename-btn ${gBtnCls}">Rename</button>`;
+          if (isGroupFirst && isExpanded && totalInGroup > 1) groupBtnsHtml += `<button type="button" class="group-select-btn ${gBtnCls}">Select</button>`;
+          if (isExpanded || totalInGroup === 1) groupBtnsHtml += `<button type="button" class="group-move-btn ${gBtnCls}">Move / remove</button>`;
+          if (isGroupTop) groupBtnsHtml += `<button type="button" class="group-toggle-btn ${gBtnCls}" data-group="${escapeAttr(p.group)}">${isExpanded ? 'Hide ' + extraCount + ' &#9650;' : '+' + extraCount + ' more &#9660;'}</button>`;
+        }
+        const groupRowHtml = p.group ? `<div class="flex items-center justify-between gap-2 text-[10px] pt-1 border-t border-neutral-800/80 text-purple-300"><span class="truncate">${isGroupChild ? '↳ ' : ''}${escapeHtml(p.group)}</span><span class="flex flex-wrap justify-end items-center gap-1">${groupBtnsHtml}</span></div>` : '';
+        const chkHtml = selectMode ? `<div class="absolute top-1.5 left-1.5 z-10 w-6 h-6 rounded-md border-2 flex items-center justify-center text-sm font-bold ${isSel ? 'bg-teal-500 border-teal-300 text-black' : 'bg-neutral-900/90 border-neutral-500 text-transparent'}">&#10003;</div>` : '';
         const isAtLowest = !!p.isAtLowest;
         const hasBestNow = isValidPrice(p.bestNow);
         const hasLow6m = isValidPrice(p.low6m);
@@ -861,6 +1002,10 @@
         card.className = active
           ? `col-span-full cursor-pointer rounded-xl border-2 border-teal-400 ${lowestAccent} bg-neutral-900 p-4 transition shadow-lg flex flex-col gap-3`
           : `cursor-pointer rounded-xl border ${tierCard} ${lowestAccent} p-3.5 transition flex flex-col justify-between gap-2.5`;
+        if (selectMode) {
+          card.classList.add('relative');
+          if (isSel) card.classList.add('ring-2', 'ring-teal-400');
+        }
 
         const initials = p.canonical.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
         const safeImg = normalizeImageUrl(p.imageUrl);
@@ -909,13 +1054,16 @@
           const otherNowVal = isValidPrice(other.price)
             ? `<div class="font-bold whitespace-nowrap text-white">$${other.price.toFixed(2)}</div>`
             : `<div class="text-xs font-semibold whitespace-nowrap text-amber-300">${other.watchlistUnlogged ? 'No Price Yet' : 'Out of Stock'}</div>`;
+          const otherNowShown = (isValidPrice(other.price) && other.stale)
+            ? `<div style="filter:grayscale(1);opacity:.6">${otherNowVal}</div><div class="text-[10px] text-neutral-500">as of ${fmtAsOf(other.asOf)}</div>`
+            : otherNowVal;
           const otherLowVal = isValidPrice(other.low)
             ? `<div class="font-semibold whitespace-nowrap text-emerald-300">$${other.low.toFixed(2)}</div>`
             : `<div class="text-xs font-medium whitespace-nowrap text-neutral-400">—</div>`;
-          return `<div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-neutral-800/80 text-[11px]"><div><div class="text-[10px] text-neutral-400">Now <span class="${sc} font-semibold">(${sn}${pt})</span></div>${otherNowVal}${other.unitPrice ? `<div class="text-xs font-medium text-neutral-200 mt-0.5">${other.unitPrice}</div>` : ''}</div><div class="text-right"><div class="text-[10px] text-neutral-400">Lowest <span class="${sc} font-semibold">(${sn})</span></div>${otherLowVal}${other.lowUnitPrice ? `<div class="text-xs font-medium text-neutral-200 mt-0.5">${other.lowUnitPrice}</div>` : ''}</div></div>`;
+          return `<div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-neutral-800/80 text-[11px]"><div><div class="text-[10px] text-neutral-400">Now <span class="${sc} font-semibold">(${sn}${pt})</span></div>${otherNowShown}${other.unitPrice ? `<div class="text-xs font-medium text-neutral-200 mt-0.5">${other.unitPrice}</div>` : ''}</div><div class="text-right"><div class="text-[10px] text-neutral-400">Lowest <span class="${sc} font-semibold">(${sn})</span></div>${otherLowVal}${other.lowUnitPrice ? `<div class="text-xs font-medium text-neutral-200 mt-0.5">${other.lowUnitPrice}</div>` : ''}</div></div>`;
         })();
 
-        card.innerHTML = `
+        card.innerHTML = `${chkHtml}
           <div class="flex items-stretch gap-2.5 sm:gap-3">
             <div class="w-20 sm:w-28 shrink-0 flex flex-col gap-1.5">
               ${thumbHtml}
@@ -925,7 +1073,7 @@
               <div class="grid grid-cols-2 gap-2">
                 <div>
                   <div class="text-[10px] text-neutral-400">Now <span class="${bestStoreCls} font-semibold">(${bestStoreShort}${bestPackTag})</span></div>
-                  ${nowPriceHtml}
+                  ${(hasBestNow && p.bestStale) ? `<div style="filter:grayscale(1);opacity:.6">${nowPriceHtml}</div><div class="text-[10px] text-neutral-500">as of ${fmtAsOf(p.bestAsOf)}</div>` : nowPriceHtml}
                   ${p.bestUnitPrice ? `<div class="text-xs font-medium text-neutral-200 mt-0.5">${p.bestUnitPrice}</div>` : ''}
                 </div>
                 <div class="text-right">
@@ -943,7 +1091,7 @@
                   <div class="text-[11px] font-medium text-neutral-200">${p.predNextLabel === 'At Lowest Now' ? '<span class="inline-block px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 font-semibold">At Lowest Now</span>' : p.predNextLabel}</div>
                 </div>
               </div>
-              ${p.group ? `<div class="flex items-center justify-between gap-2 text-[10px] pt-1 border-t border-neutral-800/80 text-purple-300"><span class="truncate">${isGroupChild ? '↳ ' : ''}${escapeHtml(p.group)}</span>${isGroupTop ? `<button type="button" class="group-toggle-btn shrink-0 px-2 py-0.5 rounded bg-purple-950/80 border border-purple-700/70 text-purple-200 hover:bg-purple-900 font-semibold" data-group="${escapeAttr(p.group)}">${isExpanded ? 'Hide ' + extraCount + ' &#9650;' : '+' + extraCount + ' more &#9660;'}</button>` : ''}</div>` : ''}
+              ${groupRowHtml}
               ${otherStoreHtml}
             </div>
           </div>
@@ -980,7 +1128,7 @@
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-neutral-800/80 text-[11px]">
                   <div class="text-neutral-300">
-                    ${sNowText}
+                    ${(sHasPrice && s.stale) ? `<span style="filter:grayscale(1);opacity:.6">${sNowText}</span> <span class="text-[10px] text-neutral-500">as of ${fmtAsOf(s.asOf)}</span>` : sNowText}
                     ${s.unitPrice ? `<span class="text-teal-300 font-semibold ml-1.5">(${s.unitPrice})</span>` : ''}
                     <span class="text-neutral-500 mx-1">&middot;</span>
                     ${sLowText}
@@ -1046,12 +1194,18 @@
         if (grpBtn) {
           grpBtn.addEventListener('click', e => {
             e.stopPropagation();
-            const gName = grpBtn.dataset.group;
+            const gName = grpKey(grpBtn.dataset.group);
             if (expandedGroups.has(gName)) expandedGroups.delete(gName);
             else expandedGroups.add(gName);
             renderAll();
           });
         }
+        const rnBtn = card.querySelector('.group-rename-btn');
+        if (rnBtn) rnBtn.addEventListener('click', e => { e.stopPropagation(); openRename(p.group); });
+        const gsBtn = card.querySelector('.group-select-btn');
+        if (gsBtn) gsBtn.addEventListener('click', e => { e.stopPropagation(); enterSelect(p.group); });
+        const gmvBtn = card.querySelector('.group-move-btn');
+        if (gmvBtn) gmvBtn.addEventListener('click', e => { e.stopPropagation(); openSetGroup([p.canonical], 'move', p.group); });
         const starBtn = card.querySelector('.fav-star-btn');
         if (starBtn) {
           starBtn.addEventListener('click', e => {
@@ -1060,6 +1214,11 @@
           });
         }
         card.addEventListener('click', () => {
+          if (selectMode) {
+            if (selectedSet.has(p.canonical)) selectedSet.delete(p.canonical); else selectedSet.add(p.canonical);
+            renderAll();
+            return;
+          }
           selectedCanonical = (selectedCanonical === p.canonical) ? null : p.canonical;
           renderAll();
         });
@@ -1112,7 +1271,7 @@
 
   document.getElementById('watchlistBtn').addEventListener('click', () => {
     watchlistMode = !watchlistMode;
-    if (watchlistMode) drops6dOnly = false;
+    if (watchlistMode) { drops6dOnly = false; selectMode = false; selectScope = null; selectedSet.clear(); updateSelectBar(); }
     renderAll();
   });
 
@@ -1231,12 +1390,15 @@
     });
 
     trackedLinks = merged;
+    // Groups match ignoring capitals/extra spaces; the label shown is the most common spelling (sheet is not rewritten by this)
+    groupLabels = buildGroupLabels(trackedLinks);
+    trackedLinks.forEach(t => { t.group = groupLabel(t.group); });
     const favByKey = new Map();
     const groupByKey = new Map();
     trackedLinks.forEach(t => {
       const k = `${t.canonical}::${t.retailer}`;
       favByKey.set(k, !!t.favorite);
-      if (t.group) groupByKey.set(k, t.group);
+      groupByKey.set(k, t.group || '');
     });
 
     // Edits not yet saved to the sheet (name / link / image) are shown on the product's history lines too
@@ -1258,7 +1420,7 @@
       const k = `${row.canonical}::${row.retailer}`;
       return Object.assign({}, row, {
         favorite: favByKey.has(k) ? favByKey.get(k) : !!row.favorite,
-        group: groupByKey.get(k) || row.group || ''
+        group: groupByKey.has(k) ? groupByKey.get(k) : groupLabel(row.group)
       });
     });
 
@@ -1406,6 +1568,7 @@
             id, canonical, retailer, url,
             imageUrl: String(t.imageUrl || '').trim(),
             group: String(t.group || '').trim(),
+            lastChecked: String(t.lastChecked || '').trim().slice(0, 10),
             favorite: parseBool(t.favorite, false),
             active: parseBool(t.active, true)
           };
@@ -1577,19 +1740,15 @@
 
   // Existing group names, one spelling per name (capitals ignored), A to Z
   function existingGroupNames() {
-    const seen = new Map();
-    trackedLinks.forEach(t => {
-      const g = String(t.group || '').trim();
-      if (g && !seen.has(g.toLowerCase())) seen.set(g.toLowerCase(), g);
-    });
-    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+    return Array.from(groupLabels.values()).sort((a, b) => a.localeCompare(b));
   }
 
   // Order: current group (selected), + New group, No group, other groups. With no group: No group (selected), + New group, groups.
-  function buildGroupSelect(current) {
-    const sel = document.getElementById('fGroupSel');
-    const names = existingGroupNames();
-    const cur = names.find(n => n.toLowerCase() === String(current || '').trim().toLowerCase()) || '';
+  function buildGroupSelect(current, selId, inpId, exclude) {
+    const sel = document.getElementById(selId || 'fGroupSel');
+    let names = existingGroupNames();
+    if (exclude) names = names.filter(n => !sameGroup(n, exclude));
+    const cur = names.find(n => sameGroup(n, current)) || '';
     const opts = [];
     if (cur) opts.push([cur, cur], ['__new__', '+ New group…'], ['', 'No group']);
     else opts.push(['', 'No group'], ['__new__', '+ New group…']);
@@ -1601,23 +1760,231 @@
       sel.appendChild(o);
     });
     sel.value = cur;
-    const inp = document.getElementById('fGroupNew');
+    const inp = document.getElementById(inpId || 'fGroupNew');
     inp.value = ''; inp.classList.add('hidden');
   }
 
-  function chosenGroup() {
-    const sel = document.getElementById('fGroupSel');
+  function chosenGroup(selId, inpId) {
+    const sel = document.getElementById(selId || 'fGroupSel');
     if (sel.value !== '__new__') return { group: sel.value, ok: true };
-    const typed = cleanText(document.getElementById('fGroupNew').value);
+    const typed = cleanText(document.getElementById(inpId || 'fGroupNew').value);
     if (!typed) return { group: '', ok: false };
-    const match = existingGroupNames().find(n => n.toLowerCase() === typed.toLowerCase());
+    const match = existingGroupNames().find(n => sameGroup(n, typed));
     return { group: match || typed, ok: true };
   }
-  document.getElementById('fGroupSel').addEventListener('change', e => {
-    const inp = document.getElementById('fGroupNew');
-    const isNew = e.target.value === '__new__';
-    inp.classList.toggle('hidden', !isNew);
-    if (isNew) inp.focus();
+  [['fGroupSel', 'fGroupNew'], ['gmSel', 'gmNew']].forEach(([selId, inpId]) => {
+    document.getElementById(selId).addEventListener('change', e => {
+      const inp = document.getElementById(inpId);
+      const isNew = e.target.value === '__new__';
+      inp.classList.toggle('hidden', !isNew);
+      if (isNew) inp.focus();
+    });
+  });
+
+  // ---------- v2 stage 4: change groups for several products, rename, suggestions ----------
+  const gid = id => document.getElementById(id);
+
+  function applyGroupChange(targets, group) {
+    const ov = loadLocalOverrides();
+    let n = 0;
+    targets.forEach(t => {
+      if ((t.group || '') === group) return;
+      ov.updated[t.id] = Object.assign({}, ov.updated[t.id], { group });
+      n++;
+    });
+    if (n) {
+      saveLocalOverrides(ov);
+      applyOverridesAndRender();
+      flushPending();
+    } else {
+      renderAll();
+    }
+    return n;
+  }
+
+  function computeSuggestions() {
+    const prods = new Map();
+    trackedLinks.forEach(t => {
+      if (!prods.has(t.canonical)) prods.set(t.canonical, { canonical: t.canonical, group: '', links: [] });
+      const o = prods.get(t.canonical);
+      o.links.push(t);
+      if (t.group && !o.group) o.group = t.group;
+    });
+    const byKey = new Map();
+    prods.forEach(o => {
+      const k = nameKey(o.canonical);
+      if (!k) return;
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(o);
+    });
+    const out = [];
+    byKey.forEach((arr, k) => {
+      if (arr.length < 2) return;
+      const ungrouped = arr.filter(o => !o.group);
+      if (!ungrouped.length) return;
+      const gs = new Map();
+      arr.filter(o => o.group).forEach(o => gs.set(grpKey(o.group), o.group));
+      if (gs.size > 1) return;
+      let name;
+      if (gs.size === 1) {
+        name = Array.from(gs.values())[0];
+      } else {
+        name = arr.map(o => o.canonical).sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+        const ex = existingGroupNames().find(n => sameGroup(n, name));
+        if (ex) name = ex;
+      }
+      out.push({ sig: k + '#' + arr.length, name, members: arr, ungrouped });
+    });
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // ----- select mode -----
+  function selectedNow() { return Array.from(selectedSet).filter(c => currentSelectable.has(c)); }
+  function updateSelectBar() {
+    const n = selectedNow().length;
+    gid('selectBar').classList.toggle('hidden', !selectMode);
+    gid('mainEl').classList.toggle('pb-28', selectMode);
+    const lbl = selectScope ? (groupLabels.get(selectScope) || '') : '';
+    gid('selCount').textContent = n + ' selected' + (lbl ? " in '" + lbl + "'" : '');
+    gid('selSetBtn').disabled = n === 0;
+    gid('selectBtn').textContent = selectMode ? 'Cancel' : 'Select';
+  }
+  function enterSelect(scopeLabel) {
+    selectMode = true;
+    selectScope = scopeLabel ? grpKey(scopeLabel) : null;
+    selectedSet.clear();
+    watchlistMode = false;
+    selectedCanonical = null;
+    renderAll();
+    updateSelectBar();
+    window.scrollTo({ top: 0 });
+  }
+  function exitSelect() {
+    selectMode = false;
+    selectScope = null;
+    selectedSet.clear();
+    renderAll();
+    updateSelectBar();
+  }
+  gid('selectBtn').addEventListener('click', () => { if (selectMode) exitSelect(); else enterSelect(null); });
+  gid('selCancelBtn').addEventListener('click', exitSelect);
+  gid('selSetBtn').addEventListener('click', () => {
+    const lbl = selectScope ? (groupLabels.get(selectScope) || '') : '';
+    openSetGroup(selectedNow(), selectScope ? 'move' : 'set', lbl);
+  });
+
+  // ----- set group / move or remove -----
+  const gm = { targets: [], mode: 'set', from: '', stage: 1, group: '' };
+  function gmShowStep1() {
+    gm.stage = 1;
+    const n = gm.targets.length;
+    gid('gmText').textContent = n + ' product' + (n === 1 ? '' : 's') + (gm.from ? " in '" + gm.from + "'" : '');
+    gid('gmStep1').classList.remove('hidden');
+    gid('gmList').classList.remove('hidden');
+    gid('gmBackBtn').classList.add('hidden');
+    gid('gmOkBtn').textContent = gm.mode === 'move' ? 'Continue' : 'Set group';
+  }
+  function openSetGroup(canons, mode, fromLabel) {
+    if (!canons || !canons.length) return;
+    gm.targets = canons.slice(); gm.mode = mode; gm.from = fromLabel || ''; gm.group = '';
+    gid('gmTitle').textContent = mode === 'move' ? 'Move / remove' : 'Set group';
+    const list = gid('gmList');
+    list.innerHTML = gm.targets.slice(0, 6).map(c => '<div class="truncate">' + escapeHtml(c) + '</div>').join('') +
+      (gm.targets.length > 6 ? '<div class="text-neutral-500">+' + (gm.targets.length - 6) + ' more</div>' : '');
+    buildGroupSelect('', 'gmSel', 'gmNew', gm.from);
+    gid('gmError').textContent = '';
+    gmShowStep1();
+    showModal(gid('groupModal'));
+  }
+  function finishSetGroup(group) {
+    const set = new Set(gm.targets);
+    applyGroupChange(trackedLinks.filter(t => set.has(t.canonical)), group);
+    hideModal(gid('groupModal'));
+    if (selectMode) exitSelect();
+  }
+  gid('gmCancelBtn').addEventListener('click', () => hideModal(gid('groupModal')));
+  gid('gmBackBtn').addEventListener('click', gmShowStep1);
+  gid('gmOkBtn').addEventListener('click', () => {
+    if (gm.stage === 2) { finishSetGroup(gm.group); return; }
+    const gc = chosenGroup('gmSel', 'gmNew');
+    if (!gc.ok) { gid('gmError').textContent = 'Type a name for the new group.'; return; }
+    if (gm.mode === 'set') { finishSetGroup(gc.group); return; }
+    gm.group = gc.group; gm.stage = 2;
+    const n = gm.targets.length, w = n === 1 ? 'product' : 'products';
+    gid('gmText').textContent = gc.group ? ('Move ' + n + ' ' + w + " to '" + gc.group + "'?") : ('Remove ' + n + ' ' + w + " from '" + gm.from + "'? They will have no group.");
+    gid('gmStep1').classList.add('hidden');
+    gid('gmList').classList.add('hidden');
+    gid('gmError').textContent = '';
+    gid('gmBackBtn').classList.remove('hidden');
+    gid('gmOkBtn').textContent = 'Confirm';
+  });
+
+  // ----- rename group -----
+  const rn = { old: '', targets: [], stage: 1 };
+  function renameProductCount(list) { return new Set(list.map(t => t.canonical)).size; }
+  function renameEval() {
+    const typed = cleanText(gid('rnInput').value);
+    const out = { typed, empty: !typed, merge: false, mergeLabel: '', mergeCount: 0 };
+    if (typed && grpKey(typed) !== grpKey(rn.old)) {
+      const ex = existingGroupNames().find(n => sameGroup(n, typed));
+      if (ex) {
+        out.merge = true; out.mergeLabel = ex;
+        out.mergeCount = renameProductCount(trackedLinks.filter(t => sameGroup(t.group, ex)));
+      }
+    }
+    return out;
+  }
+  function updateRenameInfo() {
+    const ev = renameEval(), n = renameProductCount(rn.targets), w = n === 1 ? 'product' : 'products';
+    gid('rnInfo').textContent = ev.empty ? 'Enter a name. To take products out of the group use Move / remove.'
+      : (ev.typed === rn.old ? 'No change.' : n + ' ' + w + " will change to '" + (ev.merge ? ev.mergeLabel : ev.typed) + "'.");
+    const warn = gid('rnWarn');
+    if (ev.merge) {
+      warn.textContent = "Warning: '" + ev.mergeLabel + "' already exists (" + ev.mergeCount + ' product' + (ev.mergeCount === 1 ? '' : 's') + '). Renaming will merge these ' + n + ' ' + w + ' into it.';
+      warn.classList.remove('hidden');
+    } else {
+      warn.classList.add('hidden');
+    }
+  }
+  function rnShowStep1() {
+    rn.stage = 1;
+    gid('rnStep1').classList.remove('hidden');
+    gid('rnConfirm').classList.add('hidden');
+    gid('rnBackBtn').classList.add('hidden');
+    gid('rnOkBtn').textContent = 'Rename';
+    gid('rnError').textContent = '';
+  }
+  function openRename(label) {
+    rn.old = label;
+    rn.targets = trackedLinks.filter(t => sameGroup(t.group, label));
+    gid('rnInput').value = label;
+    rnShowStep1();
+    updateRenameInfo();
+    showModal(gid('renameModal'));
+  }
+  function doRename(label) {
+    applyGroupChange(rn.targets, label);
+    hideModal(gid('renameModal'));
+  }
+  gid('rnInput').addEventListener('input', updateRenameInfo);
+  gid('rnCancelBtn').addEventListener('click', () => hideModal(gid('renameModal')));
+  gid('rnBackBtn').addEventListener('click', rnShowStep1);
+  gid('rnOkBtn').addEventListener('click', () => {
+    if (rn.stage === 2) { doRename(renameEval().mergeLabel); return; }
+    const ev = renameEval();
+    if (ev.empty) { gid('rnError').textContent = 'Enter a group name.'; return; }
+    if (ev.typed === rn.old) { hideModal(gid('renameModal')); return; }
+    if (ev.merge) {
+      const n = renameProductCount(rn.targets);
+      rn.stage = 2;
+      gid('rnConfirm').textContent = 'Merge ' + n + ' product' + (n === 1 ? '' : 's') + " from '" + rn.old + "' into '" + ev.mergeLabel + "'? This cannot be undone automatically.";
+      gid('rnStep1').classList.add('hidden');
+      gid('rnConfirm').classList.remove('hidden');
+      gid('rnBackBtn').classList.remove('hidden');
+      gid('rnOkBtn').textContent = 'Merge';
+      return;
+    }
+    doRename(ev.typed);
   });
 
   // ---------- Saving favourites and groups to the sheet ----------
@@ -1856,7 +2223,7 @@
   }
 
   function toggleFavForProduct(p) {
-    const targets = trackedLinks.filter(t => p.group ? t.group === p.group : (!t.group && t.canonical === p.canonical));
+    const targets = trackedLinks.filter(t => p.group ? sameGroup(t.group, p.group) : (!t.group && t.canonical === p.canonical));
     if (targets.length === 0) return;
     const newVal = !isFav(p);
     const ov = loadLocalOverrides();
@@ -2009,7 +2376,7 @@
     return {
       one: [item],
       both: [item].concat(others.filter(t => sameName(t.canonical, item.canonical) && t.retailer !== item.retailer)),
-      group: item.group ? trackedLinks.filter(t => sameName(t.group, item.group)) : [item],
+      group: item.group ? trackedLinks.filter(t => sameGroup(t.group, item.group)) : [item],
       all: trackedLinks.slice()
     };
   }
@@ -2156,7 +2523,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 3.1';
+  const APP_VERSION = 'v2 stage 4';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
