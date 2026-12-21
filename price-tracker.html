@@ -1428,6 +1428,7 @@
     refreshGroupList();
     renderAll();
     updatePendingBanner();
+    renderSyncTimes();
   }
 
   // Fetches a Google Sheet tab via Google Visualization JSONP (works on GitHub Pages without CORS issues when sheet is shared)
@@ -1518,16 +1519,46 @@
     return out;
   }
 
+  // Per store: active products, how many were read within the stale window (10 days), and how many of those dropped in 7 days
+  function storeSyncStats(re) {
+    const links = trackedLinks.filter(t => re.test(t.retailer) && t.active !== false);
+    const byKey = new Map();
+    allRows.forEach(r => {
+      if (!re.test(r.retailer)) return;
+      const k = r.canonical + '::' + r.retailer;
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(r);
+    });
+    let fresh = 0, drops = 0;
+    links.forEach(t => {
+      const lc = String(t.lastChecked || '').slice(0, 10);
+      if (!lc || isStaleDate(lc)) return;
+      fresh++;
+      const arr = byKey.get(t.canonical + '::' + t.retailer);
+      if (arr && compute7dDrop({ retailers: new Map([[t.retailer, arr]]) }, t.retailer)) drops++;
+    });
+    return { total: links.length, fresh: fresh, drops: drops };
+  }
+
   function renderSyncTimes() {
     const el = document.getElementById('syncTimesLine');
     if (!el) return;
     if (!sheetSyncTimes) { el.classList.add('hidden'); return; }
-    let cw = '', ww = '';
+    const stamps = { CW: '', WW: '' };
     Object.keys(sheetSyncTimes).forEach(k => {
-      if (/chemist/i.test(k)) cw = sheetSyncTimes[k];
-      else if (/woolworths/i.test(k)) ww = sheetSyncTimes[k];
+      if (/chemist/i.test(k)) stamps.CW = sheetSyncTimes[k];
+      else if (/woolworths/i.test(k)) stamps.WW = sheetSyncTimes[k];
     });
-    el.textContent = 'Prices read: CW ' + fmtSyncStamp(cw) + ' \u00b7 WW ' + fmtSyncStamp(ww);
+    const lines = [];
+    [['CW', /chemist/i], ['WW', /woolworths/i]].forEach(([label, re]) => {
+      const st = storeSyncStats(re);
+      if (st.total === 0 && !stamps[label]) return;
+      const cls = st.total > 0 && st.fresh === st.total ? 'text-emerald-400' : 'text-amber-400';
+      lines.push('<div><span class="text-neutral-400">' + label + '</span> &middot; ' + fmtSyncStamp(stamps[label]) +
+        ' &middot; <span class="' + cls + '">' + st.fresh + ' of ' + st.total + ' fresh</span> &middot; ' + st.drops + ' dropped in 7d</div>');
+    });
+    if (!lines.length) { el.classList.add('hidden'); return; }
+    el.innerHTML = lines.join('');
     el.classList.remove('hidden');
   }
 
@@ -1642,7 +1673,6 @@
         else if (wh.links.length > 0) baseTrackedLinks = wh.links;
         if (wh.rows.length > 0) baseHistoryRows = wh.rows;
         applyOverridesAndRender();
-        renderSyncTimes();
         if (showNotice) {
           showStatus(`Synced live data via Webhook (${wh.rows.length} history rows).`, false);
         } else {
@@ -2546,7 +2576,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 4.2';
+  const APP_VERSION = 'v2 stage 4.3';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
