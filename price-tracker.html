@@ -82,6 +82,7 @@
           <span class="text-neutral-600">&middot;</span>
           <span id="visibleCountLabel" class="text-neutral-400">0 products</span>
         </div>
+        <div id="syncTimesLine" class="hidden text-[11px] text-neutral-500"></div>
       </div>
     </div>
   </header>
@@ -1502,6 +1503,33 @@
   }
 
   let sheetScriptVersion = 'not checked yet';
+  let sheetSyncTimes = null;
+
+  // "2026-12-21 15:12" -> "21 Dec, 3:12pm" (date-only stamps show just "21 Dec")
+  function fmtSyncStamp(s) {
+    const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+    if (!m) return 'never';
+    const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m[2]) - 1];
+    let out = Number(m[3]) + ' ' + mon;
+    if (m[4] !== undefined) {
+      const hr = Number(m[4]);
+      out += ', ' + (hr % 12 === 0 ? 12 : hr % 12) + ':' + m[5] + (hr < 12 ? 'am' : 'pm');
+    }
+    return out;
+  }
+
+  function renderSyncTimes() {
+    const el = document.getElementById('syncTimesLine');
+    if (!el) return;
+    if (!sheetSyncTimes) { el.classList.add('hidden'); return; }
+    let cw = '', ww = '';
+    Object.keys(sheetSyncTimes).forEach(k => {
+      if (/chemist/i.test(k)) cw = sheetSyncTimes[k];
+      else if (/woolworths/i.test(k)) ww = sheetSyncTimes[k];
+    });
+    el.textContent = 'Prices read: CW ' + fmtSyncStamp(cw) + ' \u00b7 WW ' + fmtSyncStamp(ww);
+    el.classList.remove('hidden');
+  }
 
   async function fetchFromWebhook(cfg) {
     const sep = cfg.url.includes('?') ? '&' : '?';
@@ -1509,6 +1537,7 @@
     if (!resp.ok) throw new Error('Webhook HTTP ' + resp.status);
     const json = await resp.json();
     sheetScriptVersion = (json && json.version) || 'old - redeploy Code.gs';
+    sheetSyncTimes = (json && json.syncs && typeof json.syncs === 'object') ? json.syncs : null;
     if (!json || !json.ok || !Array.isArray(json.items)) {
       throw new Error((json && json.error) || 'Invalid webhook response');
     }
@@ -1613,6 +1642,7 @@
         else if (wh.links.length > 0) baseTrackedLinks = wh.links;
         if (wh.rows.length > 0) baseHistoryRows = wh.rows;
         applyOverridesAndRender();
+        renderSyncTimes();
         if (showNotice) {
           showStatus(`Synced live data via Webhook (${wh.rows.length} history rows).`, false);
         } else {
@@ -2516,7 +2546,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 4.1';
+  const APP_VERSION = 'v2 stage 4.2';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
