@@ -116,6 +116,8 @@
         <input id="fUrl" type="url" placeholder="Paste the product page link" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /><span id="fHint" class="block text-xs text-teal-300 min-h-[1rem]"></span></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Image URL (optional)</span>
         <input id="fImage" type="url" placeholder="https://..." class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
+      <label class="block space-y-1"><span class="text-xs text-neutral-400">Pack size (optional: a number then a unit, e.g. 24 sachets). Used to compare price per unit.</span>
+        <input id="fPack" type="text" placeholder="e.g. 24 sachets" autocomplete="off" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Group (optional, e.g. other sizes of the same product)</span>
         <select id="fGroupSel" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500"></select></label>
       <input id="fGroupNew" type="text" placeholder="New group name" autocomplete="off" class="hidden w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" />
@@ -347,7 +349,38 @@
   const selectedSet = new Set();
   let currentSelectable = new Set();
   const IGNORED_KEY = 'rpt_ignored_suggestions_v1';
-  function loadIgnored() { try { return new Set(JSON.parse(localStorage.getItem(IGNORED_KEY) || '[]')); } catch (e) { return new Set(); } }
+  let sheetIgnored = new Set(); // ignored suggestions kept in the sheet (shared by all devices)
+  let ignoreSyncOk = false;     // false while the sheet script is old
+  function loadIgnoredLocal() { try { return new Set(JSON.parse(localStorage.getItem(IGNORED_KEY) || '[]')); } catch (e) { return new Set(); } }
+  function loadIgnored() { const s = loadIgnoredLocal(); sheetIgnored.forEach(v => s.add(v)); return s; }
+  // Sends ignored suggestions the sheet does not have yet (new ignores, and ones saved on this device before). Best effort.
+  let pushingIgnored = false;
+  async function pushIgnored() {
+    if (!ignoreSyncOk || pushingIgnored) return;
+    const cfg = getWebhookConfig();
+    if (!cfg.url || !cfg.key) return;
+    const missing = Array.from(loadIgnoredLocal()).filter(v => !sheetIgnored.has(v));
+    if (!missing.length) return;
+    pushingIgnored = true;
+    try {
+      const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: cfg.key, action: 'addIgnored', sigs: missing }) });
+      const data = await resp.json();
+      if (data && data.ok) missing.forEach(v => sheetIgnored.add(v));
+    } catch (e) { /* retried after the next sync */ } finally { pushingIgnored = false; }
+  }
+  // Pack size "24 sachets" -> { n: 24, unit: 'sachet' }; null if it is not a number followed by a unit
+  function parsePack(s) {
+    const m = String(s || '').trim().match(/^(\d+(?:\.\d+)?)\s*([a-z][a-z ]*)$/i);
+    if (!m) return null;
+    const n = parseFloat(m[1]);
+    let unit = m[2].toLowerCase().replace(/\s+/g, ' ').trim();
+    unit = unit.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
+    return n > 0 && unit ? { n, unit } : null;
+  }
+  function packUnitText(price, pk) {
+    const v = price / pk.n;
+    return '$' + (v < 1 ? v.toFixed(3) : v.toFixed(2)) + ' / ' + pk.unit;
+  }
   function saveIgnored(set) { try { localStorage.setItem(IGNORED_KEY, JSON.stringify(Array.from(set))); } catch (e) {} }
   function isFav(p) {
     return !!p.sheetFav;
@@ -405,6 +438,10 @@
    */
   function aggregateProducts(rows, storeScope) {
     const byProd = new Map();
+    // Pack size entered for a listing (Tracked Links column J) gives its price per unit; it wins over a stored unit price.
+    const packMap = new Map();
+    (Array.isArray(trackedLinks) ? trackedLinks : []).forEach(t => { const pk = parsePack(t.packSize); if (pk) packMap.set(t.canonical + '::' + t.retailer, pk); });
+    const uOf = (r, store, canon) => { const pk = packMap.get(canon + '::' + store); return (pk && isValidPrice(r.price)) ? packUnitText(r.price, pk) : (r.unitPrice || ''); };
     let maxRowMs = -Infinity;
     rows.forEach(r => {
       const dMs = parseDateMs(r.date);
@@ -452,7 +489,7 @@
         arr.forEach(item => {
           if (isValidPrice(item.price) && item.price < storeLow) {
             storeLow = item.price;
-            storeLowUnit = item.unitPrice || '';
+            storeLowUnit = uOf(item, store, p.canonical);
           }
           if (!storeUrl && item.url) storeUrl = item.url;
           if (!storeFullName && item.fullName) storeFullName = item.fullName;
@@ -479,31 +516,31 @@
           watchlistUnlogged: isWatchlistUnlogged || (!latestHasPrice && !isOutOfStock),
           rrp: isValidPrice(latest.rrp) ? latest.rrp : 0,
           low: Number.isFinite(storeLow) ? storeLow : null,
-          unitPrice: latest.unitPrice || '',
+          unitPrice: uOf(latest, store, p.canonical),
           lowUnitPrice: storeLowUnit,
           url: storeUrl,
           listingId: tlRef.id || '',
           fullName: storeFullName,
-          packSize: extractPackSize(storeFullName) || extractPackSize(p.canonical),
+          packSize: (tlRef.packSize || '') || extractPackSize(storeFullName) || extractPackSize(p.canonical),
           promo: resolvedPromo
         });
 
         if (!fallbackStore) {
           fallbackStore = store;
           fallbackRrp = isValidPrice(latest.rrp) ? latest.rrp : 0;
-          fallbackUnitPrice = latest.unitPrice || '';
+          fallbackUnitPrice = uOf(latest, store, p.canonical);
         }
 
         if (targetStore && store !== targetStore) return;
         if (latest.date > latestDate) latestDate = latest.date;
         if (latestHasPrice) {
-          cands.push({ store, price: latest.price, rrp: isValidPrice(latest.rrp) ? latest.rrp : 0, unit: latest.unitPrice || '', stale: isStale, asOf: freshestDate, lowPrice: storeLow, lowUnit: storeLowUnit || latest.unitPrice || '' });
+          cands.push({ store, price: latest.price, rrp: isValidPrice(latest.rrp) ? latest.rrp : 0, unit: uOf(latest, store, p.canonical), stale: isStale, asOf: freshestDate, lowPrice: storeLow, lowUnit: storeLowUnit || uOf(latest, store, p.canonical) });
         }
         arr.forEach(item => {
           if (isValidPrice(item.price) && (item.price < low6m || (item.price === low6m && item.date > lastLowDate))) {
             low6m = item.price;
             lowStore = store;
-            lowUnitPrice = item.unitPrice || '';
+            lowUnitPrice = uOf(item, store, p.canonical);
             lastLowDate = item.date;
           }
         });
@@ -922,7 +959,7 @@
             return `<li class="truncate">${escapeHtml(o.canonical)} <span class="text-neutral-500">(${st})</span></li>`;
           }).join('');
           el.innerHTML = `<div class="text-xs font-semibold text-purple-200">Group these ${sg.members.length} as '${escapeHtml(sg.name)}'?</div><ul class="text-[11px] text-neutral-300 space-y-0.5">${names}</ul><div class="flex justify-end gap-2"><button type="button" class="sg-ignore px-3 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800">Ignore</button><button type="button" class="sg-accept px-3 py-1 text-xs font-semibold rounded-lg bg-teal-500 text-black hover:bg-teal-400">Accept</button></div>`;
-          el.querySelector('.sg-ignore').addEventListener('click', () => { const ig = loadIgnored(); ig.add(sg.sig); saveIgnored(ig); renderAll(); });
+          el.querySelector('.sg-ignore').addEventListener('click', () => { const ig = loadIgnoredLocal(); ig.add(sg.sig); saveIgnored(ig); renderAll(); pushIgnored(); });
           el.querySelector('.sg-accept').addEventListener('click', () => {
             const targets = [];
             sg.ungrouped.forEach(o => o.links.forEach(l => targets.push(l)));
@@ -1567,8 +1604,10 @@
     const resp = await fetch(cfg.url + sep + 'key=' + encodeURIComponent(cfg.key), { cache: 'no-store' });
     if (!resp.ok) throw new Error('Webhook HTTP ' + resp.status);
     const json = await resp.json();
-    sheetScriptVersion = (json && json.version) || 'old - redeploy Code.gs';
+    sheetScriptVersion = (json && json.version) || 'old - redeploy the Apps Script';
     sheetSyncTimes = (json && json.syncs && typeof json.syncs === 'object') ? json.syncs : null;
+    sheetIgnored = new Set(json && Array.isArray(json.ignored) ? json.ignored.map(String) : []);
+    ignoreSyncOk = !!(json && json.ignoreSync);
     if (!json || !json.ok || !Array.isArray(json.items)) {
       throw new Error((json && json.error) || 'Invalid webhook response');
     }
@@ -1622,6 +1661,7 @@
             imageUrl: String(t.imageUrl || '').trim(),
             group: String(t.group || '').trim(),
             lastChecked: String(t.lastChecked || '').trim().slice(0, 10),
+            packSize: String(t.packSize || '').trim(),
             favorite: parseBool(t.favorite, false),
             active: parseBool(t.active, true)
           };
@@ -1673,6 +1713,7 @@
         else if (wh.links.length > 0) baseTrackedLinks = wh.links;
         if (wh.rows.length > 0) baseHistoryRows = wh.rows;
         applyOverridesAndRender();
+        pushIgnored();
         if (showNotice) {
           showStatus(`Synced live data via Webhook (${wh.rows.length} history rows).`, false);
         } else {
@@ -2041,7 +2082,7 @@
   });
 
   // ---------- Saving favourites and groups to the sheet ----------
-  const SYNC_FIELDS = ['favorite', 'group', 'canonical', 'url', 'imageUrl'];
+  const SYNC_FIELDS = ['favorite', 'group', 'canonical', 'url', 'imageUrl', 'packSize'];
   let flushing = false;
   let lastSendError = '';
 
@@ -2091,7 +2132,7 @@
     });
     const data = await resp.json();
     if (!data || !data.ok || !Array.isArray(data.results)) throw new Error((data && data.error) || 'delete failed');
-    if (!data.deleteSync) throw new Error('sheet script is not updated - redeploy Code.gs as a new version');
+    if (!data.deleteSync) throw new Error('sheet script is not updated - redeploy the Apps Script as a new version');
     // deleted, or already gone from the sheet: either way it is done
     const done = new Set(bases.map(b => b.id));
     const ov = loadLocalOverrides();
@@ -2129,13 +2170,13 @@
       body: JSON.stringify({
         key: cfg.key,
         action: 'addLinks',
-        items: merged.map(m => ({ name: m.canonical, retailer: m.retailer, url: m.url, imageUrl: m.imageUrl, group: m.group, favorite: !!m.favorite }))
+        items: merged.map(m => ({ name: m.canonical, retailer: m.retailer, url: m.url, imageUrl: m.imageUrl, group: m.group, packSize: m.packSize || '', favorite: !!m.favorite }))
       })
     });
     const data = await resp.json();
     if (!data || !data.ok) throw new Error((data && data.error) || 'save failed');
     if (!Array.isArray(data.results) || data.results.length !== adds.length) {
-      throw new Error('sheet script is not updated - redeploy Code.gs as a new version');
+      throw new Error('sheet script is not updated - redeploy the Apps Script as a new version');
     }
     const ov = loadLocalOverrides();
     let added = 0, existing = 0, bad = 0;
@@ -2175,7 +2216,10 @@
     const data = await resp.json();
     if (!data || !data.ok || !Array.isArray(data.results)) throw new Error((data && data.error) || 'save failed');
     if (!data.editSync && jobs.some(j => ['canonical', 'url', 'imageUrl'].some(f => f in j.set))) {
-      throw new Error('sheet script is not updated - redeploy Code.gs as a new version');
+      throw new Error('sheet script is not updated - redeploy the Apps Script as a new version');
+    }
+    if (!data.packSync && jobs.some(j => 'packSize' in j.set)) {
+      throw new Error('sheet script is not updated - redeploy the Apps Script as a new version');
     }
     const ov = loadLocalOverrides();
     let missing = 0, refused = '', identityChanged = false;
@@ -2357,6 +2401,7 @@
     document.getElementById('fRetailer').disabled = !!item; document.getElementById('fRetailer').style.opacity = item ? '0.5' : ''; // store is fixed once a product exists (history is kept per store)
     fUrlEl.value = item ? item.url : '';
     document.getElementById('fImage').value = item ? item.imageUrl : '';
+    document.getElementById('fPack').value = item ? (item.packSize || '') : '';
     buildGroupSelect(item ? item.group : '');
     document.getElementById('fFav').checked = item ? item.favorite : false;
     editError.textContent = '';
@@ -2384,6 +2429,8 @@
       if (!det) { editError.textContent = 'Only Chemist Warehouse and Woolworths links (https://...) are accepted.'; return; }
       if (det !== retailer) { editError.textContent = 'That link is for ' + det + ', but this product is tracked at ' + retailer + '.'; return; }
     }
+    const packSize = cleanText(document.getElementById('fPack').value);
+    if (packSize && !parsePack(packSize)) { editError.textContent = 'Pack size: type a number then a unit, e.g. 24 sachets.'; return; }
     const gc = chosenGroup();
     if (!gc.ok) { editError.textContent = 'Type the new group name, or pick another option.'; return; }
     const group = gc.group;
@@ -2391,7 +2438,7 @@
     if (url && !/^https:\/\//i.test(url)) { editError.textContent = 'Product URL must start with https://'; return; }
     if (imageUrl && !/^https:\/\//i.test(imageUrl)) { editError.textContent = 'Image URL must start with https://'; return; }
     const data = {
-      canonical, retailer, url, imageUrl, group,
+      canonical, retailer, url, imageUrl, group, packSize,
       favorite: document.getElementById('fFav').checked
     };
     const ov = loadLocalOverrides();
@@ -2405,7 +2452,7 @@
         editError.textContent = 'Another product already uses that link.'; return;
       }
       const changed = {};
-      Object.keys(data).forEach(k => { if (data[k] !== cur[k]) changed[k] = data[k]; });
+      Object.keys(data).forEach(k => { if (String(data[k] == null ? '' : data[k]) !== String(cur[k] == null ? '' : cur[k])) changed[k] = data[k]; });
       if (Object.keys(changed).length) ov.updated[editingId] = Object.assign({}, ov.updated[editingId], changed);
     } else {
       const id = deriveId(retailer, url) || ('custom-' + Date.now());
@@ -2576,7 +2623,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 4.3';
+  const APP_VERSION = 'v2 stage 5.0';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
