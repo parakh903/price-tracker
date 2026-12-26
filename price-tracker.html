@@ -388,9 +388,63 @@
     const out = (Number.isInteger(n) ? n : +n.toFixed(2)) + ' ' + unit;
     return parsePack(out) ? out : '';
   }
-  function packUnitText(price, pk) {
-    const v = price / pk.n;
-    return '$' + (v < 1 ? v.toFixed(3) : v.toFixed(2)) + ' / ' + pk.unit;
+  // Unit basis: per 100 g / 100 ml / each by default, changeable per group (or per ungrouped product)
+  const BASIS_KEY = 'rpt_unit_basis_pending_v1';
+  let sheetBasis = {}, basisSyncOk = false;
+  const WEIGHT = { g: 1, kg: 1000 }, VOLUME = { ml: 1, l: 1000, litre: 1000 };
+  const basisKey = (canon, group) => grpKey(group) ? 'g:' + grpKey(group) : 'p:' + nameKey(canon);
+  function pendingBasis() { try { return JSON.parse(localStorage.getItem(BASIS_KEY) || '{}'); } catch (e) { return {}; } }
+  const basisFor = key => pendingBasis()[key] || sheetBasis[key] || '';
+  const fmtUnit = (v, unit) => '$' + (v < 1 ? v.toFixed(3) : v.toFixed(2)) + ' / ' + unit;
+  // perOne = price of 1 pack unit (1 g, 1 kg, 1 tablet...)
+  function toBasis(perOne, unit, basis) {
+    const fam = WEIGHT[unit] ? WEIGHT : (VOLUME[unit] ? VOLUME : null);
+    if (!fam) return basis === '100' ? fmtUnit(perOne * 100, '100 ' + unit) : fmtUnit(perOne, unit);
+    const base = fam === WEIGHT ? 'g' : 'ml', big = fam === WEIGHT ? 'kg' : 'l';
+    const per = perOne / fam[unit];
+    if (basis === base) return fmtUnit(per, base);
+    if (basis === big) return fmtUnit(per * 1000, fam === WEIGHT ? 'kg' : 'L');
+    return fmtUnit(per * 100, '100 ' + base);
+  }
+  function packUnitText(price, pk, basis) { return toBasis(price / pk.n, pk.unit, basis); }
+  // Converts a store-supplied unit price such as "$1.20 / 100g"
+  function storedUnitText(text, basis) {
+    const m = String(text || '').match(/^\s*\$?\s*(\d+(?:\.\d+)?)\s*(?:\/|per)\s*(\d*(?:\.\d+)?)\s*([a-z]+)\s*$/i);
+    const pk = m && parsePack((m[2] || '1') + ' ' + m[3]);
+    return pk ? toBasis(parseFloat(m[1]) / pk.n, pk.unit, basis) : (text || '');
+  }
+  async function pushBasis() {
+    const entries = pendingBasis(), cfg = getWebhookConfig();
+    if (!basisSyncOk || !cfg.url || !cfg.key || !Object.keys(entries).length) return;
+    try {
+      const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: cfg.key, action: 'setBasis', entries }) });
+      const data = await resp.json();
+      if (!data || !data.ok) return;
+      const left = pendingBasis();
+      Object.keys(entries).forEach(k => { sheetBasis[k] = entries[k]; if (left[k] === entries[k]) delete left[k]; });
+      localStorage.setItem(BASIS_KEY, JSON.stringify(left));
+    } catch (e) { /* retried after the next sync */ }
+  }
+  function buildBasisPicker(p, members) {
+    const units = members.flatMap(x => x.storeLatest.map(s => (String(s.unitPrice || '').match(/\/\s*(?:100 )?([a-z]+)$/i) || [])[1])).filter(Boolean).map(u => u.toLowerCase());
+    if (!units.length) return null;
+    const u = units[0];
+    const opts = WEIGHT[u] ? [['100g', 'Per 100 g'], ['kg', 'Per kg'], ['g', 'Per g']]
+      : VOLUME[u] ? [['100ml', 'Per 100 ml'], ['l', 'Per L'], ['ml', 'Per ml']]
+      : [['each', 'Per ' + u], ['100', 'Per 100']];
+    const key = basisKey(p.canonical, p.group);
+    const box = document.createElement('label');
+    box.className = 'flex items-center gap-2 text-[11px] text-neutral-300';
+    box.innerHTML = 'Unit price' + (p.group ? ' (whole group)' : '') + '<select class="rounded border border-neutral-700 bg-neutral-950 text-white px-2 py-1">' + opts.map(o => `<option value="${o[0]}">${escapeHtml(o[1])}</option>`).join('') + '</select>';
+    const sel = box.querySelector('select');
+    sel.value = basisFor(key) || opts[0][0];
+    box.addEventListener('click', e => e.stopPropagation());
+    sel.addEventListener('change', () => {
+      const all = pendingBasis(); all[key] = sel.value;
+      try { localStorage.setItem(BASIS_KEY, JSON.stringify(all)); } catch (e) {}
+      renderAll(); pushBasis();
+    });
+    return box;
   }
   function saveIgnored(set) { try { localStorage.setItem(IGNORED_KEY, JSON.stringify(Array.from(set))); } catch (e) {} }
   function isFav(p) {
@@ -452,7 +506,9 @@
     // Pack size entered for a listing (Tracked Links column J) gives its price per unit; it wins over a stored unit price.
     const packMap = new Map();
     (Array.isArray(trackedLinks) ? trackedLinks : []).forEach(t => { const pk = parsePack(t.packSize); if (pk) packMap.set(t.canonical + '::' + t.retailer, pk); });
-    const uOf = (r, store, canon) => { const pk = packMap.get(canon + '::' + store); return (pk && isValidPrice(r.price)) ? packUnitText(r.price, pk) : (r.unitPrice || ''); };
+    const groupOf = new Map();
+    (Array.isArray(trackedLinks) ? trackedLinks : []).forEach(t => { if (t.group) groupOf.set(t.canonical, t.group); });
+    const uOf = (r, store, canon) => { const pk = packMap.get(canon + '::' + store); const b = basisFor(basisKey(canon, groupOf.get(canon))); return (pk && isValidPrice(r.price)) ? packUnitText(r.price, pk, b) : storedUnitText(r.unitPrice, b); };
     let maxRowMs = -Infinity;
     rows.forEach(r => {
       const dMs = parseDateMs(r.date);
@@ -1227,6 +1283,8 @@
           `;
           drawer.addEventListener('click', e => e.stopPropagation());
           bindListingActions(drawer);
+          const picker = buildBasisPicker(p, p.group ? allAgg.filter(x => sameGroup(x.group, p.group)) : [p]);
+          if (picker) drawer.prepend(picker);
           card.appendChild(drawer);
           expandedCanvas = drawer.querySelector('canvas');
           expandedProd = p;
@@ -1619,6 +1677,8 @@
     sheetSyncTimes = (json && json.syncs && typeof json.syncs === 'object') ? json.syncs : null;
     sheetIgnored = new Set(json && Array.isArray(json.ignored) ? json.ignored.map(String) : []);
     ignoreSyncOk = !!(json && json.ignoreSync);
+    sheetBasis = (json && json.basis) || {};
+    basisSyncOk = !!(json && json.basisSync);
     if (!json || !json.ok || !Array.isArray(json.items)) {
       throw new Error((json && json.error) || 'Invalid webhook response');
     }
@@ -1725,6 +1785,7 @@
         if (wh.rows.length > 0) baseHistoryRows = wh.rows;
         applyOverridesAndRender();
         pushIgnored();
+        pushBasis();
         if (showNotice) {
           showStatus(`Synced live data via Webhook (${wh.rows.length} history rows).`, false);
         } else {
@@ -2648,7 +2709,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 5.1';
+  const APP_VERSION = 'v2 stage 5.2';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
