@@ -117,7 +117,7 @@
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Image URL (optional)</span>
         <input id="fImage" type="url" placeholder="https://..." class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Pack size (optional: a number then a unit, e.g. 24 sachets). Used to compare price per unit.</span>
-        <input id="fPack" type="text" placeholder="e.g. 24 sachets" autocomplete="off" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /></label>
+        <input id="fPack" type="text" placeholder="e.g. 24 sachets" autocomplete="off" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" /><span id="fPackHint" class="block text-[11px] text-amber-300 min-h-[1rem]"></span></label>
       <label class="block space-y-1"><span class="text-xs text-neutral-400">Group (optional, e.g. other sizes of the same product)</span>
         <select id="fGroupSel" class="w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500"></select></label>
       <input id="fGroupNew" type="text" placeholder="New group name" autocomplete="off" class="hidden w-full px-3 py-2 text-base rounded-lg border border-neutral-700 bg-neutral-950 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-teal-500" />
@@ -377,6 +377,17 @@
     unit = unit.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
     return n > 0 && unit ? { n, unit } : null;
   }
+  // Pack size guessed from a product name: "... 48 Pack" -> "48 pack", "... 2 x 24 Tablets" -> "48 tablets". '' if none.
+  function guessPack(name) {
+    const raw = extractPackSize(name);
+    if (!raw) return '';
+    const m = raw.match(/^(\d+(?:\.\d+)?)\s*(?:x\s*(\d+)\s*)?([a-z]+)$/i);
+    if (!m) return '';
+    const n = parseFloat(m[1]) * (m[2] ? parseInt(m[2], 10) : 1);
+    const unit = m[3].toLowerCase() === 'pk' ? 'pack' : m[3].toLowerCase();
+    const out = (Number.isInteger(n) ? n : +n.toFixed(2)) + ' ' + unit;
+    return parsePack(out) ? out : '';
+  }
   function packUnitText(price, pk) {
     const v = price / pk.n;
     return '$' + (v < 1 ? v.toFixed(3) : v.toFixed(2)) + ' / ' + pk.unit;
@@ -388,7 +399,7 @@
 
   function extractPackSize(name) {
     if (!name) return '';
-    const m = String(name).match(/\b(\d+(?:\.\d+)?\s*(?:x\s*\d+\s*)?(?:pack|pk|ml|l|g|kg|tablets?|tabs?|capsules?|caps?|sheets?|rolls?))\b/i);
+    const m = String(name).match(/\b(\d+(?:\.\d+)?\s*(?:x\s*\d+\s*)?(?:pack|pk|ml|l|g|kg|tablets?|tabs?|capsules?|caps?|sheets?|rolls?|sachets?|lozenges?|wipes?|pads?|gummies))\b/i);
     if (!m) return '';
     return m[1].replace(/\s+/g, ' ').replace(/\bpack\b/i, 'pk').replace(/\bvalue\s+pk\b/i, 'pk').trim();
   }
@@ -2381,13 +2392,24 @@
     else imgLbl.parentNode.insertBefore(urlLbl, imgLbl);
   }
 
-  fNameEl.addEventListener('input', () => { nameTouched = true; });
+  const fPackEl = document.getElementById('fPack');
+  const fPackHintEl = document.getElementById('fPackHint');
+  let packAuto = false; // true while the pack size in the box was filled in from the name
+  function updatePackGuess() {
+    if (!packAuto && fPackEl.value.trim()) return; // never overwrite what was typed or saved
+    const g = guessPack(fNameEl.value);
+    fPackEl.value = g;
+    packAuto = !!g;
+    fPackHintEl.textContent = g ? 'Guessed from the name. Check it, or clear it.' : '';
+  }
+  fPackEl.addEventListener('input', () => { packAuto = false; fPackHintEl.textContent = ''; });
+  fNameEl.addEventListener('input', () => { nameTouched = true; updatePackGuess(); });
   fUrlEl.addEventListener('input', () => {
     if (editingId) { fHintEl.textContent = ''; return; }
     const url = cleanProductUrl(fUrlEl.value);
     const store = detectRetailer(url);
     fHintEl.textContent = !url ? '' : (store ? ('Store: ' + store) : '');
-    if (!nameTouched && store) fNameEl.value = guessNameFromUrl(url);
+    if (!nameTouched && store) { fNameEl.value = guessNameFromUrl(url); updatePackGuess(); }
   });
 
   function openEdit(item) {
@@ -2401,7 +2423,10 @@
     document.getElementById('fRetailer').disabled = !!item; document.getElementById('fRetailer').style.opacity = item ? '0.5' : ''; // store is fixed once a product exists (history is kept per store)
     fUrlEl.value = item ? item.url : '';
     document.getElementById('fImage').value = item ? item.imageUrl : '';
-    document.getElementById('fPack').value = item ? (item.packSize || '') : '';
+    fPackEl.value = item ? (item.packSize || '') : '';
+    packAuto = false;
+    fPackHintEl.textContent = '';
+    if (item && !fPackEl.value) updatePackGuess();
     buildGroupSelect(item ? item.group : '');
     document.getElementById('fFav').checked = item ? item.favorite : false;
     editError.textContent = '';
@@ -2623,7 +2648,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 5.0';
+  const APP_VERSION = 'v2 stage 5.1';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
