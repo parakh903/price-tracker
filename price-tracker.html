@@ -503,12 +503,12 @@
    */
   function aggregateProducts(rows, storeScope) {
     const byProd = new Map();
-    // Pack size entered for a listing (Tracked Links column J) gives its price per unit; it wins over a stored unit price.
+    // Pack size entered for a listing (Tracked Links column J) gives its price per unit; it wins over a stored unit price. With none saved, it is read from the product name.
     const packMap = new Map();
     (Array.isArray(trackedLinks) ? trackedLinks : []).forEach(t => { const pk = parsePack(t.packSize); if (pk) packMap.set(t.canonical + '::' + t.retailer, pk); });
     const groupOf = new Map();
     (Array.isArray(trackedLinks) ? trackedLinks : []).forEach(t => { if (t.group) groupOf.set(t.canonical, t.group); });
-    const uOf = (r, store, canon) => { const pk = packMap.get(canon + '::' + store); const b = basisFor(basisKey(canon, groupOf.get(canon))); return (pk && isValidPrice(r.price)) ? packUnitText(r.price, pk, b) : storedUnitText(r.unitPrice, b); };
+    const uOf = (r, store, canon) => { const pk = packMap.get(canon + '::' + store) || parsePack(guessPack(r.fullName) || guessPack(canon)); const b = basisFor(basisKey(canon, groupOf.get(canon))); return (pk && isValidPrice(r.price)) ? packUnitText(r.price, pk, b) : storedUnitText(r.unitPrice, b); };
     let maxRowMs = -Infinity;
     rows.forEach(r => {
       const dMs = parseDateMs(r.date);
@@ -1120,7 +1120,7 @@
         const starBtnHtml = `<button type="button" class="fav-star-btn inline-block mr-1 align-baseline text-sm leading-none ${isFav(p) ? 'text-amber-400' : 'text-neutral-500 hover:text-amber-300'}" title="${escapeAttr(p.group ? 'Favorite group: ' + p.group : 'Favorite product')}">${isFav(p) ? '★' : '☆'}</button>`;
 
         const nowPriceHtml = hasBestNow
-          ? `<div class="text-sm font-bold whitespace-nowrap ${isAtLowest ? 'text-emerald-300' : 'text-white'}">$${p.bestNow.toFixed(2)} ${p.bestRrp > p.bestNow ? `<span class="text-[11px] font-normal text-neutral-400 line-through">$${p.bestRrp.toFixed(2)}</span>` : ''}</div>`
+          ? `<div class="text-sm font-bold whitespace-nowrap ${isAtLowest ? 'text-emerald-300' : 'text-white'}">$${p.bestNow.toFixed(2)} ${p.bestRrp > p.bestNow ? `<span class="text-[11px] font-normal text-neutral-300">was $${p.bestRrp.toFixed(2)}</span>` : ''}</div>`
           : `<div class="text-xs font-semibold whitespace-nowrap text-amber-300">${bestStoreObj.watchlistUnlogged ? 'No Price Yet' : 'Out of Stock'}</div>`;
 
         const lowPriceHtml = hasLow6m
@@ -1210,7 +1210,7 @@
             const sHasPrice = isValidPrice(s.price);
             const sHasLow = isValidPrice(s.low);
             const sNowText = sHasPrice
-              ? `Now <strong class="text-white">$${s.price.toFixed(2)}</strong>${s.rrp > s.price ? `<span class="line-through text-neutral-500 ml-1">$${s.rrp.toFixed(2)}</span>` : ''}`
+              ? `Now <strong class="text-white">$${s.price.toFixed(2)}</strong>${s.rrp > s.price ? `<span class="text-neutral-300 ml-1">was $${s.rrp.toFixed(2)}</span>` : ''}`
               : `Now <strong class="text-amber-300">${s.watchlistUnlogged ? 'Watchlist / No Price Yet' : 'Out of Stock'}</strong>`;
             const sLowText = sHasLow
               ? `Low <strong class="text-emerald-300">$${s.low.toFixed(2)}</strong>`
@@ -2709,7 +2709,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 5.2';
+  const APP_VERSION = 'v2 stage 5.4';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
