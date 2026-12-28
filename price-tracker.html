@@ -65,9 +65,10 @@
           <button id="favFilterBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50 transition">
             ★ <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">0</span>
           </button>
-          <button id="drops7dBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 transition">
-            7d <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">0</span>
-          </button>
+          <div id="dropFilter" class="flex flex-col gap-1">
+            <div class="flex gap-1"><button type="button" data-drop="drop" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300">Dropped</button><button type="button" data-drop="nodrop" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300">No drop</button></div>
+            <div class="flex gap-1"><button type="button" data-period="7d" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300">7d</button><button type="button" data-period="1m" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300">1m</button><button type="button" data-period="3m" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300">3m</button><button type="button" data-period="6m" class="px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300">6m</button></div>
+          </div>
           <button id="watchlistBtn" type="button" class="px-2 py-1 text-xs font-medium rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 transition">
             Watchlist
           </button>
@@ -311,7 +312,14 @@
   let sortMode = 'discount';
   let chartInstance = null;
   let favOnly = false;
-  let drops7dOnly = false;
+  let dropType = null; // null (off), 'drop' or 'nodrop'
+  let dropPeriod = '7d';
+  const DROP_DAYS = { '7d': 7, '1m': 30, '3m': 91, '6m': 182 };
+  function activePeriod() { return dropType ? dropPeriod : '7d'; }
+  // "No drop" needs a current price, so out-of-date and unpriced products are left out
+  function matchesDrop(p, type) {
+    return type === 'drop' ? !!p.drop7d : !p.drop7d && p.bestNow !== null && !p.bestStale;
+  }
   let watchlistMode = false;
   let trackedLinks = [];
   const expandedGroups = new Set();
@@ -459,12 +467,12 @@
   }
 
   /**
-   * Price drop in the last 7 days (today plus the previous 6 days). Drops only: a drop is a price change
+   * Price drop in the active period (7d unless the drop filter picks another; today counts as day 1). Drops only: a drop is a price change
    * dated inside the window whose new price is lower than the previous different price
    * (that previous price may be older than the window). Increases and unchanged prices never count.
    */
   function compute7dDrop(p, targetStore) {
-    const cutoffMs = todayMs() - 6 * 24 * 60 * 60 * 1000;
+    const cutoffMs = todayMs() - (DROP_DAYS[activePeriod()] - 1) * 86400000;
     let bestDrop = null;
 
     p.retailers.forEach((arr, store) => {
@@ -857,6 +865,13 @@
   /**
    * Renders all header counters, Watchlist links view, or product cards with inline drawers.
    */
+  function setDropBtn(b, on) {
+    b.className = 'flex-1 whitespace-nowrap ' + (on
+      ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-cyan-400 text-black shadow-sm transition'
+      : 'px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 transition');
+    b.setAttribute('aria-pressed', on);
+  }
+
   function renderAll() {
     try {
       const wlBtn = document.getElementById('watchlistBtn');
@@ -920,21 +935,24 @@
         ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-amber-500 text-black shadow-sm transition'
         : 'px-2 py-1 text-xs font-medium rounded-lg border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50 transition';
 
-      const drops7dCount = searchAll.filter(p => !!p.drop7d).length;
-      const dropsBtn = document.getElementById('drops7dBtn');
-      if (dropsBtn) {
-        dropsBtn.innerHTML = `7d <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${drops7dCount}</span>`;
-        dropsBtn.className = drops7dOnly
-          ? 'px-2 py-1 text-xs font-semibold rounded-lg bg-cyan-400 text-black shadow-sm transition'
-          : 'px-2 py-1 text-xs font-medium rounded-lg border border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 transition';
-      }
+      document.querySelectorAll('#dropFilter [data-drop]').forEach(b => {
+        const type = b.dataset.drop;
+        const n = searchAll.filter(p => matchesDrop(p, type)).length;
+        b.innerHTML = `${type === 'drop' ? 'Dropped' : 'No drop'} <span class="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">${n}</span>`;
+        setDropBtn(b, dropType === type);
+      });
+      document.querySelectorAll('#dropFilter [data-period]').forEach(b => {
+        setDropBtn(b, !!dropType && dropPeriod === b.dataset.period);
+        b.disabled = !dropType;
+        b.style.opacity = dropType ? '' : '0.4';
+      });
 
       const scopedProducts = aggregateProducts(combinedRows, storeFilter);
 
       const filtered = scopedProducts.filter(p => {
         if (q && !p.canonical.toLowerCase().includes(q)) return false;
         if (favOnly && !isFav(p)) return false;
-        if (drops7dOnly && !p.drop7d) return false;
+        if (dropType && !matchesDrop(p, dropType)) return false;
         if (storeFilter === 'WW') return p.retailers.has('Woolworths');
         if (storeFilter === 'CW') return p.retailers.has('Chemist Warehouse');
         if (storeFilter === 'BOTH') return p.storeType === 'BOTH';
@@ -1007,7 +1025,7 @@
       }
 
       if (filtered.length === 0) {
-        grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-neutral-400">${drops7dOnly ? 'No price drops in the last 7 days.' : 'No products match your filter.'}</div>`;
+        grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-neutral-400">${dropType ? (dropType === 'drop' ? 'No price drops in ' + dropPeriod + '.' : 'No up-to-date products without a drop in ' + dropPeriod + '.') : 'No products match your filter.'}</div>`;
         return;
       }
 
@@ -1051,7 +1069,7 @@
         const seen = groupSeen.get(p.group) || 0;
         groupSeen.set(p.group, seen + 1);
         const totalInGroup = groupCounts.get(p.group) || 1;
-        const isExpanded = selectMode || !!q || drops7dOnly || expandedGroups.has(grpKey(p.group));
+        const isExpanded = selectMode || !!q || !!dropType || expandedGroups.has(grpKey(p.group));
         if (seen === 0) {
           visibleItems.push({ p, isGroupTop: totalInGroup > 1, extraCount: totalInGroup - 1, isExpanded, isGroupChild: false, isGroupFirst: true, totalInGroup });
         } else if (isExpanded) {
@@ -1137,7 +1155,7 @@
               const absPct = Math.abs(p.drop7d.pct).toFixed(1);
               const badgeCls = 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
               return `<div class="text-[10px] px-2 py-1 rounded border ${badgeCls} flex items-center justify-between gap-1">
-                <span>7d Drop: <strong>-$${absDelta}</strong> (-${absPct}%)</span>
+                <span>${activePeriod()} Drop: <strong>-$${absDelta}</strong> (-${absPct}%)</span>
                 <span class="opacity-80">$${p.drop7d.prevPrice.toFixed(2)} &rarr; $${p.drop7d.currPrice.toFixed(2)}</span>
               </div>`;
             })()
@@ -1371,8 +1389,8 @@
 
   document.getElementById('watchlistBtn').addEventListener('click', () => {
     watchlistMode = !watchlistMode;
-    if (watchlistMode) { drops7dOnly = false; selectMode = false; selectScope = null; selectedSet.clear(); updateSelectBar(); }
-    renderAll();
+    if (watchlistMode) { dropType = null; selectMode = false; selectScope = null; selectedSet.clear(); updateSelectBar(); }
+    renderAll(); renderSyncTimes();
   });
 
   document.getElementById('favFilterBtn').addEventListener('click', () => {
@@ -1380,10 +1398,18 @@
     renderAll();
   });
 
-  document.getElementById('drops7dBtn').addEventListener('click', () => {
-    drops7dOnly = !drops7dOnly;
-    if (drops7dOnly) watchlistMode = false;
+  document.getElementById('dropFilter').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.drop) {
+      dropType = dropType === b.dataset.drop ? null : b.dataset.drop;
+      dropPeriod = '7d';
+      if (dropType) watchlistMode = false;
+    } else if (dropType) {
+      dropPeriod = b.dataset.period;
+    }
     renderAll();
+    renderSyncTimes();
   });
 
   document.getElementById('sortModeBtn').addEventListener('click', () => {
@@ -1625,7 +1651,7 @@
     return out;
   }
 
-  // Per store: active products, how many were read within the stale window (10 days), and how many of those dropped in 7 days
+  // Per store: active products, how many were read within the stale window (10 days), and how many of those dropped in the active period
   function storeSyncStats(re) {
     const links = trackedLinks.filter(t => re.test(t.retailer) && t.active !== false);
     const byKey = new Map();
@@ -1661,7 +1687,7 @@
       if (st.total === 0 && !stamps[label]) return;
       const cls = st.total > 0 && st.fresh === st.total ? 'text-emerald-400' : 'text-amber-400';
       lines.push('<div><span class="text-neutral-400">' + label + '</span> &middot; ' + fmtSyncStamp(stamps[label]) +
-        ' &middot; <span class="' + cls + '">' + st.fresh + ' of ' + st.total + ' fresh</span> &middot; ' + st.drops + ' dropped in 7d</div>');
+        ' &middot; <span class="' + cls + '">' + st.fresh + ' of ' + st.total + ' fresh</span> &middot; ' + st.drops + ' dropped in ' + activePeriod() + '</div>');
     });
     if (!lines.length) { el.classList.add('hidden'); return; }
     el.innerHTML = lines.join('');
@@ -2709,7 +2735,7 @@
   }, { passive: true });
 
   // Version label (bump this on every delivered file so you can tell which copy is loaded)
-  const APP_VERSION = 'v2 stage 5.4';
+  const APP_VERSION = 'v2 stage 5.5';
   ['appVersionLabel', 'appVersionSettings'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = APP_VERSION;
